@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Three bands of sea under a black sky. Drawn on a 512 grid placed over the 72dp a launcher shows,
+     with the bands running on past it so the icon stays full when a launcher shifts or reshapes it. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <group
+        android:scaleX="0.140625"
+        android:scaleY="0.140625"
+        android:translateX="18"
+        android:translateY="18">
+        <path
+            android:fillColor="#50899A"
+            android:pathData="M-128,262 C-80,250 -40,243 0,237 C60,228 110,240 170,262 C240,288 330,296 400,276 C450,262 490,248 512,244 C534,240 590,232 640,236 L640,640 L-128,640 Z" />
+        <path
+            android:fillColor="#2E5C6A"
+            android:pathData="M-128,330 C-80,324 -40,320.3 0,318 C70,314 130,330 190,346 C260,364 350,362 420,346 C460,337 495,328 512,326 C529,324 590,318 640,320 L640,640 L-128,640 Z" />
+        <path
+            android:fillColor="#193541"
+            android:pathData="M-128,408 C-80,402 -40,398.3 0,396 C70,392 140,408 200,424 C270,442 360,440 430,426 C470,418 500,412 512,410 C524,408 590,402 640,404 L640,640 L-128,640 Z" />
+    </group>
+</vector>
