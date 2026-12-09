@@ -325,6 +325,16 @@ class EbbSettings(context: Context) {
         get() = prefs.getString("last_block_message", null)
         set(value) = prefs.edit { putString("last_block_message", value) }
 
+    /** The last line on a "2 minutes left" notification, so the next one says something else. */
+    var lastWarningLine: String?
+        get() = prefs.getString("last_warning_line", null)
+        set(value) = prefs.edit { putString("last_warning_line", value) }
+
+    /** The last line on a "ready when you are" notification, so the next one says something else. */
+    var lastReadyLine: String?
+        get() = prefs.getString("last_ready_line", null)
+        set(value) = prefs.edit { putString("last_ready_line", value) }
+
     /** The last day an emergency token was spent, on the stable clock. */
     var emergencyTokenDay: Long
         get() = prefs.getLong("emergency_token_day", Long.MIN_VALUE)

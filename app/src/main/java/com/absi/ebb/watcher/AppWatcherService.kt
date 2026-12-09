@@ -28,6 +28,7 @@ import com.absi.ebb.LiveSession
 import com.absi.ebb.cooldown.CooldownActivity
 import com.absi.ebb.data.Group
 import com.absi.ebb.ebb
+import com.absi.ebb.notify.NotificationLines
 import com.absi.ebb.progress.ProgressRules
 import com.absi.ebb.session.SessionAction
 import com.absi.ebb.session.SessionEngine
@@ -211,13 +212,17 @@ class AppWatcherService : AccessibilityService() {
         actions.forEach { action ->
             Log.i(TAG, action.toString())
             when (action) {
-                is SessionAction.SessionStarted -> store.addSession(day, action.groupId)
+                is SessionAction.SessionStarted -> {
+                    store.addSession(day, action.groupId)
+                    // A new session means the "ready" news has been acted on.
+                    SessionNotifications.clear(this, action.groupId)
+                }
                 is SessionAction.RecordUsage -> store.addUsage(day, action.groupId, action.packageName, action.ms)
-                is SessionAction.WarnTwoMinutes ->
-                    SessionNotifications.twoMinutesLeft(this, action.groupId, groupName(action.groupId))
-                is SessionAction.CooldownEnded ->
-                    SessionNotifications.cooldownFinished(this, action.groupId, groupName(action.groupId))
+                is SessionAction.WarnTwoMinutes -> warnTwoMinutes(action.groupId)
+                is SessionAction.CooldownEnded -> announceReady(action.groupId)
                 is SessionAction.StartCooldown -> {
+                    // The cover has taken over from the warning.
+                    SessionNotifications.clear(this, action.groupId)
                     store.addCooldown(day, action.groupId)
                     if (action.showSoothing) {
                         // The countdown dips to night and the cover opens unseen beneath it, its sea already cut during
@@ -444,7 +449,23 @@ class AppWatcherService : AccessibilityService() {
     private fun keyboardPackage(): String? =
         Settings.Secure.getString(contentResolver, Settings.Secure.DEFAULT_INPUT_METHOD)?.substringBefore('/')
 
-    private fun groupName(id: Long) = groups.firstOrNull { it.id == id }?.name ?: "Your group"
+    /** What the notifications call a group: the app itself when the group holds just one. */
+    private fun notificationName(group: Group): String =
+        NotificationLines.nameFor(group.name, group.packages.map(app.apps::label))
+
+    private fun warnTwoMinutes(groupId: Long) {
+        val group = groups.firstOrNull { it.id == groupId } ?: return
+        val text = NotificationLines.warning(notificationName(group), app.settings.lastWarningLine)
+        app.settings.lastWarningLine = text.line
+        SessionNotifications.twoMinutesLeft(this, groupId, text)
+    }
+
+    private fun announceReady(groupId: Long) {
+        val group = groups.firstOrNull { it.id == groupId } ?: return
+        val text = NotificationLines.ready(notificationName(group), group.cooldownMs, group.sessionMs, app.settings.lastReadyLine)
+        app.settings.lastReadyLine = text.line
+        SessionNotifications.cooldownFinished(this, groupId, text)
+    }
 
     /**
      * Once a new day begins, looks back on the last day the watcher saw and records it if it was calm. Days it

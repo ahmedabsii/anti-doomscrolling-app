@@ -980,7 +980,7 @@ private fun permissionsOf(context: Context): List<Permission> {
         ),
         Permission(
             "Notifications",
-            "For \u201c2 minutes left\u201d and \u201cCooldown finished.\u201d",
+            "For \u201c2 minutes left\u201d, and when a cooldown is over.",
             NotificationManagerCompat.from(context).areNotificationsEnabled(),
             Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName),
         ),

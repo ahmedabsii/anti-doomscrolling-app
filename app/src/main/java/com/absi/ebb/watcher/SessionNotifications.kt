@@ -4,63 +4,66 @@ import android.Manifest
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
+import android.content.BroadcastReceiver
 import android.content.ContentResolver
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.media.AudioAttributes
 import android.net.Uri
+import androidx.annotation.RawRes
+import androidx.compose.ui.graphics.toArgb
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import com.absi.ebb.MainActivity
 import com.absi.ebb.R
+import com.absi.ebb.notify.NotificationText
+import com.absi.ebb.ui.EbbColors
 
 object SessionNotifications {
 
-    private const val CHANNEL_SESSIONS = "sessions"
+    // Android fixes a channel's sound when it's made, so the chimes needed new channels.
+    private const val CHANNEL_WARNING = "session_warning"
+    private const val CHANNEL_READY = "session_ready"
     private const val CHANNEL_WINS = "wins"
-    // Made by earlier versions, for wins without the chime.
-    private const val CHANNEL_WINS_QUIET = "wins_quiet"
+    // Made by earlier versions: one silent channel for both session notifications, and wins without the chime.
+    private val OLD_CHANNELS = listOf("sessions", "wins_quiet")
     private const val WIN_ID = 1
+
+    private const val WARNING_LIFETIME_MS = 2 * 60_000L
+    private const val READY_LIFETIME_MS = 60 * 60_000L
 
     fun createChannels(context: Context) {
         val manager = context.getSystemService(NotificationManager::class.java)
-        val chime = Uri.parse(
-            "${ContentResolver.SCHEME_ANDROID_RESOURCE}://${context.packageName}/${R.raw.chime_win}",
-        )
-        val attributes = AudioAttributes.Builder()
-            .setUsage(AudioAttributes.USAGE_NOTIFICATION)
-            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-            .build()
         manager.createNotificationChannels(
             listOf(
-                NotificationChannel(CHANNEL_SESSIONS, "Sessions", NotificationManager.IMPORTANCE_HIGH).apply {
-                    setSound(null, null)
+                NotificationChannel(CHANNEL_WARNING, "Time running out", NotificationManager.IMPORTANCE_HIGH).apply {
+                    description = "“2 minutes left”, with a single soft bowl."
+                    setSound(sound(context, R.raw.chime_warning), attributes)
+                },
+                NotificationChannel(CHANNEL_READY, "Cooldown over", NotificationManager.IMPORTANCE_DEFAULT).apply {
+                    description = "When a group is ready again, with two rising bowls."
+                    setSound(sound(context, R.raw.chime_ready), attributes)
                 },
                 NotificationChannel(CHANNEL_WINS, "Wins", NotificationManager.IMPORTANCE_DEFAULT).apply {
-                    setSound(chime, attributes)
+                    setSound(sound(context, R.raw.chime_win), attributes)
                 },
             ),
         )
-        manager.deleteNotificationChannel(CHANNEL_WINS_QUIET)
+        OLD_CHANNELS.forEach(manager::deleteNotificationChannel)
     }
 
-    fun twoMinutesLeft(context: Context, groupId: Long, groupName: String) = post(
-        context,
-        idFor(groupId),
-        CHANNEL_SESSIONS,
-        "2 minutes left",
-        groupName,
-    )
+    /** Clears itself when the time is up, since by then the cover has taken over. */
+    fun twoMinutesLeft(context: Context, groupId: Long, text: NotificationText) =
+        post(context, idFor(groupId), CHANNEL_WARNING, text, WARNING_LIFETIME_MS)
 
-    fun cooldownFinished(context: Context, groupId: Long, groupName: String) = post(
-        context,
-        idFor(groupId),
-        CHANNEL_SESSIONS,
-        "Cooldown finished.",
-        groupName,
-    )
+    /** Clears itself after an hour, or as soon as the group's next session starts. */
+    fun cooldownFinished(context: Context, groupId: Long, text: NotificationText) =
+        post(context, idFor(groupId), CHANNEL_READY, text, READY_LIFETIME_MS)
+
+    /** Takes away whatever the group is showing, once it no longer fits, such as a warning when the cover arrives. */
+    fun clear(context: Context, groupId: Long) = NotificationManagerCompat.from(context).cancel(idFor(groupId))
 
     fun win(context: Context, title: String, text: String) {
         val open = Intent(context, MainActivity::class.java)
@@ -72,29 +75,61 @@ object SessionNotifications {
             open,
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
-        post(context, WIN_ID, CHANNEL_WINS, title, text, tap)
+        post(context, WIN_ID, CHANNEL_WINS, NotificationText(title, text, text), lifetimeMs = null, tap = tap)
     }
 
+    private val attributes = AudioAttributes.Builder()
+        .setUsage(AudioAttributes.USAGE_NOTIFICATION)
+        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+        .build()
+
+    private fun sound(context: Context, @RawRes raw: Int) =
+        Uri.parse("${ContentResolver.SCHEME_ANDROID_RESOURCE}://${context.packageName}/$raw")
+
     private fun idFor(groupId: Long) = 1000 + groupId.toInt()
+
+    /** Tapping only clears the notification. It never opens Sip, or anything else. */
+    private fun dismissOnTap(context: Context, id: Int): PendingIntent = PendingIntent.getBroadcast(
+        context,
+        id,
+        Intent(context, NotificationTap::class.java).putExtra(NotificationTap.EXTRA_ID, id),
+        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+    )
 
     private fun post(
         context: Context,
         id: Int,
         channel: String,
-        title: String,
-        text: String,
-        tap: PendingIntent? = null,
+        text: NotificationText,
+        lifetimeMs: Long?,
+        tap: PendingIntent = dismissOnTap(context, id),
     ) {
         val allowed = ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS)
         if (allowed != PackageManager.PERMISSION_GRANTED) return
         val notification = NotificationCompat.Builder(context, channel)
             .setSmallIcon(R.drawable.ic_ebb)
-            .setContentTitle(title)
-            .setContentText(text)
+            .setColor(EbbColors.Sand.toArgb())
+            .setContentTitle(text.title)
+            .setContentText(text.text)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(text.text))
+            .setCategory(NotificationCompat.CATEGORY_REMINDER)
             .setAutoCancel(true)
             .setOnlyAlertOnce(true)
             .setContentIntent(tap)
+            .apply { if (lifetimeMs != null) setTimeoutAfter(lifetimeMs) }
             .build()
         NotificationManagerCompat.from(context).notify(id, notification)
+    }
+}
+
+/** Clears a session notification when it's tapped. Only Sip's own notifications can reach it. */
+class NotificationTap : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        val id = intent.getIntExtra(EXTRA_ID, 0)
+        if (id != 0) NotificationManagerCompat.from(context).cancel(id)
+    }
+
+    companion object {
+        const val EXTRA_ID = "id"
     }
 }

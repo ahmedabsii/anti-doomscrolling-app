@@ -43,6 +43,11 @@
             android:launchMode="singleInstance"
             android:taskAffinity="" />
 
+        <!-- Clears a tapped session notification. Not exported, so only Sip's own notifications reach it. -->
+        <receiver
+            android:name=".watcher.NotificationTap"
+            android:exported="false" />
+
         <service
             android:name=".watcher.AppWatcherService"
             android:exported="true"
