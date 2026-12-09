@@ -168,13 +168,13 @@ fun EbbRoot(celebrate: Boolean) {
     }
 }
 
-/** The river and zen, quietly, while Sip is on screen. It stays silent while other audio is playing. */
+/** Zen sounds, quietly, while Sip is on screen. It stays silent while other audio is playing. */
 @Composable
 private fun AppSound(on: Boolean) {
     val context = LocalContext.current
     val sound = remember { CooldownSound(context.applicationContext) }
     LifecycleStartEffect(on) {
-        if (on) sound.start(CooldownSoundChoice.RIVER, makesWay = true)
+        if (on) sound.start(CooldownSoundChoice.ZEN, makesWay = true)
         onStopOrDispose { sound.stop() }
     }
 }
@@ -464,7 +464,7 @@ private fun GroupEditorScreen(groupId: Long?, onDone: () -> Unit) {
     var name by remember { mutableStateOf(existing?.name ?: "") }
     var sessionMinutes by remember { mutableStateOf(((existing?.sessionMs ?: (RECOMMENDED_SESSION_MIN * MINUTE_MS)) / MINUTE_MS).toFloat()) }
     var cooldownMinutes by remember { mutableStateOf(((existing?.cooldownMs ?: (RECOMMENDED_COOLDOWN_MIN * MINUTE_MS)) / MINUTE_MS).toFloat()) }
-    var sound by remember { mutableStateOf(existing?.sound ?: CooldownSoundChoice.RIVER) }
+    var sound by remember { mutableStateOf(existing?.sound ?: CooldownSoundChoice.ZEN) }
     var keepChats by remember { mutableStateOf(existing?.keepChatsFree ?: true) }
     var query by remember { mutableStateOf("") }
     val picked = remember { mutableStateSetOf<String>().apply { addAll(existing?.packages.orEmpty()) } }
@@ -951,7 +951,7 @@ private fun SettingsScreen(appSound: Boolean, onAppSound: (Boolean) -> Unit, tab
             Row(Modifier.padding(horizontal = 18.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text("Sound in Sip", color = EbbColors.Text, style = EbbType.Title)
-                    Text("The river and zen while Sip is open. Cooldown sounds are set in each group.", color = EbbColors.Muted, style = EbbType.Caption)
+                    Text("Zen sounds while Sip is open. Cooldown sounds are set in each group.", color = EbbColors.Muted, style = EbbType.Caption)
                 }
                 Spacer(Modifier.width(12.dp))
                 Switch(checked = appSound, onCheckedChange = onAppSound, colors = ebbSwitchColors())

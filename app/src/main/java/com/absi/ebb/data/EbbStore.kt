@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
 enum class CooldownSoundChoice(val label: String) {
+    ZEN("Zen"),
     RIVER("River"),
     RAIN("Rain"),
     PIANO("Classical piano"),
@@ -20,8 +21,8 @@ enum class CooldownSoundChoice(val label: String) {
     ;
 
     companion object {
-        /** Groups saved with a sound that no longer exists, such as the old ocean, get the river. */
-        fun stored(name: String): CooldownSoundChoice = entries.firstOrNull { it.name == name } ?: RIVER
+        /** Groups saved with a sound that no longer exists, such as the old ocean, get zen. */
+        fun stored(name: String): CooldownSoundChoice = entries.firstOrNull { it.name == name } ?: ZEN
     }
 }
 
@@ -30,7 +31,7 @@ data class Group(
     val name: String,
     val sessionMs: Long,
     val cooldownMs: Long,
-    val sound: CooldownSoundChoice = CooldownSoundChoice.RIVER,
+    val sound: CooldownSoundChoice = CooldownSoundChoice.ZEN,
     val keepChatsFree: Boolean = true,
     val packages: Set<String>,
 ) {
@@ -38,7 +39,7 @@ data class Group(
 }
 
 /** Everything Ebb remembers. It stays on the phone, and the app has no internet permission. */
-class EbbStore(context: Context) : SQLiteOpenHelper(context, "ebb.db", null, 3) {
+class EbbStore(context: Context) : SQLiteOpenHelper(context, "ebb.db", null, 4) {
 
     private val _revision = MutableStateFlow(0L)
     private val _groupRevision = MutableStateFlow(0L)
@@ -75,6 +76,8 @@ class EbbStore(context: Context) : SQLiteOpenHelper(context, "ebb.db", null, 3) 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
         if (oldVersion < 2) db.execSQL("ALTER TABLE app_groups ADD COLUMN reset_break_ms INTEGER")
         if (oldVersion < 3) db.execSQL("ALTER TABLE group_state ADD COLUMN emergency_ends INTEGER")
+        // Zen took over from the river as the default, so groups still on the river move to it once.
+        if (oldVersion < 4) db.execSQL("UPDATE app_groups SET sound = 'ZEN' WHERE sound = 'RIVER'")
     }
 
     fun groups(): List<Group> {

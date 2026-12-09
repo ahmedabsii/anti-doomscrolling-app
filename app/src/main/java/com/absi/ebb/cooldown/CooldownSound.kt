@@ -61,7 +61,7 @@ class CooldownSound(private val context: Context) {
         player.isLooping = true
         player.setVolume(0f, 0f)
         player.prepare()
-        // The river loop is exactly ten breaths long, so starting here keeps its swells in step with the tide on screen.
+        // The zen and river loops are exactly ten breaths long, so starting here keeps its swells in step with the tide on screen.
         player.seekTo(SystemClock.elapsedRealtime().mod(player.duration.toLong()), MediaPlayer.SEEK_CLOSEST)
         player.start()
         track = player
@@ -108,6 +108,7 @@ class CooldownSound(private val context: Context) {
 
     @RawRes
     private fun rawFor(choice: CooldownSoundChoice): Int? = when (choice) {
+        CooldownSoundChoice.ZEN -> R.raw.sound_zen
         CooldownSoundChoice.RIVER -> R.raw.sound_river
         CooldownSoundChoice.RAIN -> R.raw.sound_rain
         CooldownSoundChoice.PIANO -> R.raw.sound_piano
