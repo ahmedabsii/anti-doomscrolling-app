@@ -22,7 +22,12 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge(SystemBarStyle.dark(android.graphics.Color.TRANSPARENT))
         setContent {
             EbbTheme {
-                key(opens) { EbbRoot(celebrate = intent.getBooleanExtra(EXTRA_CELEBRATE, false)) }
+                key(opens) {
+                    EbbRoot(
+                        celebrate = intent.getBooleanExtra(EXTRA_CELEBRATE, false),
+                        focus = intent.getBooleanExtra(EXTRA_FOCUS, false),
+                    )
+                }
             }
         }
     }
@@ -35,5 +40,8 @@ class MainActivity : ComponentActivity() {
 
     companion object {
         const val EXTRA_CELEBRATE = "celebrate"
+
+        /** Opens on the Focus tab, as Focus notifications do. */
+        const val EXTRA_FOCUS = "focus"
     }
 }

@@ -6,6 +6,9 @@ import android.database.Cursor
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import androidx.core.content.edit
+import com.absi.ebb.focus.FocusKind
+import com.absi.ebb.focus.FocusRules
+import com.absi.ebb.focus.GoalCoach
 import com.absi.ebb.session.BootAnchor
 import com.absi.ebb.session.GroupRules
 import com.absi.ebb.session.GroupState
@@ -39,7 +42,7 @@ data class Group(
 }
 
 /** Everything Ebb remembers. It stays on the phone, and the app has no internet permission. */
-class EbbStore(context: Context) : SQLiteOpenHelper(context, "ebb.db", null, 4) {
+class EbbStore(context: Context) : SQLiteOpenHelper(context, "ebb.db", null, 5) {
 
     private val _revision = MutableStateFlow(0L)
     private val _groupRevision = MutableStateFlow(0L)
@@ -71,6 +74,7 @@ class EbbStore(context: Context) : SQLiteOpenHelper(context, "ebb.db", null, 4) 
                sessions INTEGER NOT NULL, cooldowns INTEGER NOT NULL, PRIMARY KEY(day, group_id))""",
         )
         db.execSQL("CREATE TABLE wins(day INTEGER NOT NULL, group_id INTEGER NOT NULL, PRIMARY KEY(day, group_id))")
+        createFocusSessions(db)
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
@@ -78,7 +82,14 @@ class EbbStore(context: Context) : SQLiteOpenHelper(context, "ebb.db", null, 4) 
         if (oldVersion < 3) db.execSQL("ALTER TABLE group_state ADD COLUMN emergency_ends INTEGER")
         // Zen took over from the river as the default, so groups still on the river move to it once.
         if (oldVersion < 4) db.execSQL("UPDATE app_groups SET sound = 'ZEN' WHERE sound = 'RIVER'")
+        if (oldVersion < 5) createFocusSessions(db)
     }
+
+    /** Each stretch of Focus stopwatch time, split at midnight so every row belongs to one day. */
+    private fun createFocusSessions(db: SQLiteDatabase) = db.execSQL(
+        """CREATE TABLE focus_sessions(id INTEGER PRIMARY KEY AUTOINCREMENT, day INTEGER NOT NULL,
+           kind TEXT NOT NULL, started_at INTEGER NOT NULL, ms INTEGER NOT NULL)""",
+    )
 
     fun groups(): List<Group> {
         val members = mutableMapOf<Long, MutableSet<String>>()
@@ -229,6 +240,46 @@ class EbbStore(context: Context) : SQLiteOpenHelper(context, "ebb.db", null, 4) 
         return days
     }
 
+    /** Files a stretch of stopwatch time, splitting it at midnight so each day gets its own share. */
+    fun addFocus(kind: FocusKind, startWallMs: Long, ms: Long, zoneOffsetMs: Long) {
+        val db = writableDatabase
+        db.transaction {
+            var startedAt = startWallMs
+            FocusRules.splitByDay(startWallMs, ms, zoneOffsetMs).forEach { (day, share) ->
+                db.insertOrThrow(
+                    "focus_sessions",
+                    null,
+                    ContentValues().apply {
+                        put("day", day)
+                        put("kind", kind.name)
+                        put("started_at", startedAt)
+                        put("ms", share)
+                    },
+                )
+                startedAt += share
+            }
+        }
+        changed()
+    }
+
+    /** Stopwatch time of one kind on each day in the range, with zero for days without any. */
+    fun focusByDay(fromDay: Long, toDay: Long, kind: FocusKind): List<Long> {
+        if (fromDay > toDay) return emptyList()
+        val totals = mutableMapOf<Long, Long>()
+        readableDatabase.rawQuery(
+            "SELECT day, SUM(ms) FROM focus_sessions WHERE kind = ? AND day BETWEEN ? AND ? GROUP BY day",
+            arrayOf(kind.name, fromDay.toString(), toDay.toString()),
+        ).useRows { totals[it.getLong(0)] = it.getLong(1) }
+        return (fromDay..toDay).map { totals[it] ?: 0L }
+    }
+
+    /** The first day the stopwatches were ever used, or null if never. */
+    fun firstFocusDay(): Long? {
+        readableDatabase.rawQuery("SELECT MIN(day) FROM focus_sessions", null).use {
+            return if (it.moveToFirst() && !it.isNull(0)) it.getLong(0) else null
+        }
+    }
+
     fun firstDay(): Long? {
         readableDatabase.rawQuery("SELECT MIN(day) FROM daily_usage", null).use {
             return if (it.moveToFirst() && !it.isNull(0)) it.getLong(0) else null
@@ -281,6 +332,7 @@ class EbbStore(context: Context) : SQLiteOpenHelper(context, "ebb.db", null, 4) 
             db.delete("daily_usage", null, null)
             db.delete("daily_counts", null, null)
             db.delete("wins", null, null)
+            db.delete("focus_sessions", null, null)
         }
         changed()
     }
@@ -348,6 +400,49 @@ class EbbSettings(context: Context) {
     var lastReviewDay: Long
         get() = prefs.getLong("last_review_day", Long.MIN_VALUE)
         set(value) = prefs.edit { putLong("last_review_day", value) }
+
+    /** The Focus stopwatch running now, if any, and when it started on the stable clock and the phone's clock. */
+    var focusRunning: FocusKind?
+        get() = FocusKind.stored(prefs.getString("focus_running", null))
+        set(value) = prefs.edit { putString("focus_running", value?.name) }
+
+    var focusStartedAt: Long
+        get() = prefs.getLong("focus_started_at", 0)
+        set(value) = prefs.edit { putLong("focus_started_at", value) }
+
+    var focusStartedWall: Long
+        get() = prefs.getLong("focus_started_wall", 0)
+        set(value) = prefs.edit { putLong("focus_started_wall", value) }
+
+    /** What the big goal is, in the person's own words. Optional. */
+    var goalName: String
+        get() = prefs.getString("goal_name", "").orEmpty()
+        set(value) = prefs.edit { putString("goal_name", value) }
+
+    /** How much big-goal time a day counts as reaching the goal. */
+    var dailyGoalMs: Long
+        get() = prefs.getLong("daily_goal_ms", GoalCoach.DEFAULT_GOAL_MS)
+        set(value) = prefs.edit { putLong("daily_goal_ms", value) }
+
+    /** The day the daily goal was last set. The coach only looks at days since then. */
+    var goalSetDay: Long
+        get() = prefs.getLong("goal_set_day", Long.MIN_VALUE)
+        set(value) = prefs.edit { putLong("goal_set_day", value) }
+
+    /** The day the goal was last reached and told, so it's told once a day. */
+    var goalReachedDay: Long
+        get() = prefs.getLong("goal_reached_day", Long.MIN_VALUE)
+        set(value) = prefs.edit { putLong("goal_reached_day", value) }
+
+    /** The day the coach last suggested a change, so it waits a week before the next. */
+    var coachAskedDay: Long
+        get() = prefs.getLong("coach_asked_day", Long.MIN_VALUE)
+        set(value) = prefs.edit { putLong("coach_asked_day", value) }
+
+    /** A suggestion not answered yet, shown on the Focus screen until it is. */
+    var coachSuggestion: GoalCoach.Suggestion?
+        get() = GoalCoach.Suggestion.decode(prefs.getString("coach_suggestion", null))
+        set(value) = prefs.edit { putString("coach_suggestion", value?.encode()) }
 
     var bootAnchor: BootAnchor?
         get() = if (prefs.contains("boot_count")) {

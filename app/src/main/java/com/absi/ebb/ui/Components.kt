@@ -213,6 +213,9 @@ enum class Glyph(val path: String) {
     CHECK("M5 13l4 4 10-10"),
     NEXT("M9 5l7 7-7 7"),
     UP("M6 14l6-6 6 6"),
+    TIMER("M12 6a7.500 7.500 0 1 1 0 15 7.500 7.500 0 0 1 0-15zM12 10v3.500l2.500 1.500M10 2.500h4"),
+    PLAY("M8 5.500v13l10-6.500z"),
+    STOP("M7.500 7.500h9v9h-9z"),
     LOCK("M7.500 11h9a2.500 2.500 0 0 1 2.500 2.500v5a2.500 2.500 0 0 1-2.500 2.500h-9a2.500 2.500 0 0 1-2.500-2.500v-5a2.500 2.500 0 0 1 2.500-2.500zM8 11V8a4 4 0 0 1 8 0v3"),
 }
 
@@ -280,6 +283,7 @@ fun SwipeUpHint(text: String, modifier: Modifier = Modifier) {
 
 enum class Tab(val label: String, val glyph: Glyph) {
     GROUPS("Groups", Glyph.GRID),
+    FOCUS("Focus", Glyph.TIMER),
     PROGRESS("Progress", Glyph.BARS),
     SETTINGS("Settings", Glyph.GEAR),
 }

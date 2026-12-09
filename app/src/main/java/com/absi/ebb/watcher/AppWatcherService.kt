@@ -481,6 +481,8 @@ class AppWatcherService : AccessibilityService() {
         settings.lastReviewDay = today
         // A clock that ran far ahead and came back leaves nothing to look back on.
         if (lastReview > today) return
+        // The first look of the day is also when the goal coach thinks about the days before.
+        app.focus.review(today)
         val first = app.store.firstDay() ?: return
         // Each look happens on a day the watcher saw, so the day of the last look is the one not looked back on yet.
         val day = if (lastReview == Long.MIN_VALUE) today - 1 else lastReview

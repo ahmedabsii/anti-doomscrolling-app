@@ -89,6 +89,7 @@ import com.absi.ebb.cooldown.CooldownSound
 import com.absi.ebb.data.CooldownSoundChoice
 import com.absi.ebb.data.Group
 import com.absi.ebb.data.InstalledApp
+import com.absi.ebb.focus.FocusKind
 import com.absi.ebb.ebb
 import com.absi.ebb.isWatcherEnabled
 import com.absi.ebb.progress.ProgressRules
@@ -116,7 +117,7 @@ private sealed interface Route {
 }
 
 @Composable
-fun EbbRoot(celebrate: Boolean) {
+fun EbbRoot(celebrate: Boolean, focus: Boolean = false) {
     val settings = LocalContext.current.ebb.settings
     var appSound by remember { mutableStateOf(settings.appSound) }
     AppSound(appSound)
@@ -125,6 +126,7 @@ fun EbbRoot(celebrate: Boolean) {
             when {
                 !settings.onboarded -> Route.Welcome
                 celebrate -> Route.Celebrate
+                focus -> Route.Main(Tab.FOCUS)
                 else -> Route.Main()
             },
         )
@@ -143,6 +145,7 @@ fun EbbRoot(celebrate: Boolean) {
                     onProgress = { route = Route.Main(Tab.PROGRESS) },
                     tabs = { selected -> route = Route.Main(selected) },
                 )
+                Tab.FOCUS -> FocusScreen(tabs = { selected -> route = Route.Main(selected) })
                 Tab.PROGRESS -> ProgressScreen(
                     onCelebrate = { route = Route.Celebrate },
                     tabs = { selected -> route = Route.Main(selected) },
@@ -321,7 +324,7 @@ private fun rememberNow(): Long {
 
 /** Today's day, which moves on at midnight even while the screen stays open. */
 @Composable
-private fun rememberToday(): Long {
+internal fun rememberToday(): Long {
     val app = LocalContext.current.ebb
     val today by produceState(app.today()) {
         while (true) {
@@ -352,7 +355,7 @@ private fun statusOf(group: Group, state: GroupState?, now: Long): GroupStatus {
 }
 
 @Composable
-private fun TabbedScreen(sea: Sea, tab: Tab, tabs: (Tab) -> Unit, body: @Composable (ScrollState) -> Unit) {
+internal fun TabbedScreen(sea: Sea, tab: Tab, tabs: (Tab) -> Unit, body: @Composable (ScrollState) -> Unit) {
     val scroll = rememberScrollState()
     PaperSea(sea) {
         Box(Modifier.fillMaxSize().systemBarsPadding()) {
@@ -753,6 +756,10 @@ private fun ProgressScreen(onCelebrate: () -> Unit, tabs: (Tab) -> Unit) {
                 Shore(streak.current)
             }
         }
+        Spacer(Modifier.height(12.dp))
+        FocusVersusScroll(weekMs, remember(revision, today) {
+            FocusKind.entries.sumOf { kind -> store.focusByDay(today - 6, today, kind).sum() }
+        }) { tabs(Tab.FOCUS) }
         if (byApp.isNotEmpty()) {
             Spacer(Modifier.height(12.dp))
             PaperCard(Modifier.fillMaxWidth()) {
@@ -827,6 +834,34 @@ private val DETAILS_LANE = 84.dp
  * A bar for each day. Holding a bar shows that day's details above it, and sliding along moves them
  * from day to day. A tap shows or hides one day's details.
  */
+/** Where the week's time went: toward what matters, or into the scroll. */
+@Composable
+private fun FocusVersusScroll(scrollMs: Long, focusMs: Long, onOpen: () -> Unit) {
+    val both = (scrollMs + focusMs).coerceAtLeast(1)
+    PaperCard(Modifier.fillMaxWidth().clickable(onClick = onOpen)) {
+        Column(Modifier.padding(horizontal = 18.dp, vertical = 14.dp)) {
+            Text("This week\u2019s time", color = EbbColors.Text, style = EbbType.Title)
+            Text(
+                when {
+                    focusMs == 0L -> "Start a Focus stopwatch to see it here"
+                    focusMs >= scrollMs -> "More on what matters than on the scroll"
+                    else -> "Every focused hour tips the balance"
+                },
+                color = EbbColors.Muted,
+                style = EbbType.Caption,
+            )
+            Row(Modifier.fillMaxWidth().padding(top = 12.dp).height(6.dp).clip(RoundedCornerShape(3.dp))) {
+                if (focusMs > 0) Box(Modifier.weight(focusMs.toFloat() / both).fillMaxHeight().background(EbbColors.Sand))
+                if (scrollMs > 0) Box(Modifier.weight(scrollMs.toFloat() / both).fillMaxHeight().background(EbbColors.Line))
+            }
+            Row(Modifier.padding(top = 8.dp)) {
+                Text("Focus ${hoursMinutes(focusMs)}", color = EbbColors.Sand, style = EbbType.Caption, modifier = Modifier.weight(1f))
+                Text("Scroll ${hoursMinutes(scrollMs)}", color = EbbColors.Muted, style = EbbType.Caption)
+            }
+        }
+    }
+}
+
 @Composable
 private fun DayBars(days: List<DayUse>, today: Long) {
     // The chosen day, kept by date, so it simply isn't shown on another week's bars.
