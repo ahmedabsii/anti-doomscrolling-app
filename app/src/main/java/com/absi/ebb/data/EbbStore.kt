@@ -364,6 +364,15 @@ class EbbStore(context: Context) : SQLiteOpenHelper(context, "ebb.db", null, 5) 
 class EbbSettings(context: Context) {
     private val prefs = context.getSharedPreferences("ebb", Context.MODE_PRIVATE)
 
+    /** Whether each cover screen has shown its one-time hint. */
+    var seenCalmHint: Boolean
+        get() = prefs.getBoolean("seen_calm_hint", false)
+        set(value) = prefs.edit { putBoolean("seen_calm_hint", value) }
+
+    var seenBlockedHint: Boolean
+        get() = prefs.getBoolean("seen_blocked_hint", false)
+        set(value) = prefs.edit { putBoolean("seen_blocked_hint", value) }
+
     var onboarded: Boolean
         get() = prefs.getBoolean("onboarded", false)
         set(value) = prefs.edit { putBoolean("onboarded", value) }

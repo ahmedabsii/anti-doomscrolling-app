@@ -108,7 +108,8 @@ private const val MORNING_SEA_SHARE = 0.34f
 private const val FADE_OVER_SCROLL = 160f
 
 private sealed interface Route {
-    data object Welcome : Route
+    /** The intro. On a [replay] from Settings it skips setup at the end. */
+    data class Intro(val replay: Boolean) : Route
     data object Permission : Route
     data object KeepRunning : Route
     data class Main(val tab: Tab = Tab.GROUPS) : Route
@@ -118,13 +119,14 @@ private sealed interface Route {
 
 @Composable
 fun EbbRoot(celebrate: Boolean, focus: Boolean = false) {
-    val settings = LocalContext.current.ebb.settings
+    val app = LocalContext.current.ebb
+    val settings = app.settings
     var appSound by remember { mutableStateOf(settings.appSound) }
     AppSound(appSound)
     var route by remember {
         mutableStateOf<Route>(
             when {
-                !settings.onboarded -> Route.Welcome
+                !settings.onboarded -> Route.Intro(replay = false)
                 celebrate -> Route.Celebrate
                 focus -> Route.Main(Tab.FOCUS)
                 else -> Route.Main()
@@ -132,11 +134,14 @@ fun EbbRoot(celebrate: Boolean, focus: Boolean = false) {
         )
     }
     when (val current = route) {
-        Route.Welcome -> WelcomeScreen { route = Route.Permission }
+        is Route.Intro -> IntroScreen(current.replay) {
+            route = if (current.replay) Route.Main(Tab.SETTINGS) else Route.Permission
+        }
         Route.Permission -> PermissionScreen { route = Route.KeepRunning }
         Route.KeepRunning -> KeepRunningScreen {
             settings.onboarded = true
-            route = Route.Main()
+            // Someone new goes straight to making a first group, with the suggested times already set.
+            route = if (app.store.groups().isEmpty()) Route.Editor(null) else Route.Main()
         }
         is Route.Main -> {
             when (current.tab) {
@@ -156,6 +161,7 @@ fun EbbRoot(celebrate: Boolean, focus: Boolean = false) {
                         appSound = it
                         settings.appSound = it
                     },
+                    onHowItWorks = { route = Route.Intro(replay = true) },
                     tabs = { selected -> route = Route.Main(selected) },
                 )
             }
@@ -194,30 +200,6 @@ private fun Modifier.onSwipeUp(action: () -> Unit) = pointerInput(Unit) {
             }
         },
     )
-}
-
-@Composable
-private fun WelcomeScreen(onNext: () -> Unit) {
-    PaperSea(Sea.WELCOME, Modifier.onSwipeUp(onNext).clickable(onClick = onNext)) {
-        Column(
-            Modifier.fillMaxSize().systemBarsPadding().padding(horizontal = 30.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Spacer(Modifier.height(56.dp))
-            Text("sip", color = EbbColors.Text, style = EbbType.Hero, fontWeight = FontWeight.SemiBold)
-            Spacer(Modifier.height(8.dp))
-            Text("The quiet between waves.", color = EbbColors.Soft, style = EbbType.Body)
-            Spacer(Modifier.weight(1f))
-            Text(
-                "Sip times your sessions, then lets the feed drift out with the tide until you're ready to come back.",
-                color = EbbColors.Text,
-                style = EbbType.Body,
-                textAlign = TextAlign.Center,
-            )
-            Spacer(Modifier.height(20.dp))
-            SwipeUpHint("Swipe up to begin")
-        }
-    }
 }
 
 @Composable
@@ -963,7 +945,7 @@ private fun dayName(day: Long, today: Long): String = when (day) {
 private fun dayLetter(day: Long): String = LocalDate.ofEpochDay(day).dayOfWeek.getDisplayName(TextStyle.NARROW, Locale.ENGLISH)
 
 @Composable
-private fun SettingsScreen(appSound: Boolean, onAppSound: (Boolean) -> Unit, tabs: (Tab) -> Unit) {
+private fun SettingsScreen(appSound: Boolean, onAppSound: (Boolean) -> Unit, onHowItWorks: () -> Unit, tabs: (Tab) -> Unit) {
     val context = LocalContext.current
     val app = context.ebb
     // Read again whenever Sip comes back, since each one is changed in Android's own settings.
@@ -993,6 +975,10 @@ private fun SettingsScreen(appSound: Boolean, onAppSound: (Boolean) -> Unit, tab
             }
         }
         Spacer(Modifier.height(20.dp))
+        PaperCard(Modifier.fillMaxWidth()) {
+            SettingRow("How Sip works", "The intro again: sessions, the cover screen and Focus.", onHowItWorks)
+        }
+        Spacer(Modifier.height(12.dp))
         PaperCard(Modifier.fillMaxWidth()) {
             SettingRow("Reset progress", "Clears your history and boats. Groups stay.") { app.store.resetProgress() }
         }

@@ -56,6 +56,7 @@ import com.absi.ebb.LiveSession
 import com.absi.ebb.MainActivity
 import com.absi.ebb.focus.FocusKind
 import com.absi.ebb.data.CooldownSoundChoice
+import com.absi.ebb.data.EbbSettings
 import com.absi.ebb.ebb
 import com.absi.ebb.ui.AppIcon
 import com.absi.ebb.ui.EbbColors
@@ -284,6 +285,11 @@ private fun SoothingScreen(
                 textAlign = TextAlign.Center,
                 modifier = Modifier.padding(top = 24.dp),
             )
+            FirstTimeHint(
+                "Your session is over. Breathe with the sea for a moment. You can swipe up to close in 15 seconds.",
+                seen = { seenCalmHint },
+                markSeen = { seenCalmHint = true },
+            )
             // The group sits above the middle, in the open sky over the waves.
             Spacer(Modifier.weight(1f))
             CoverCenter(screen.message, left)
@@ -364,6 +370,23 @@ private fun PillButton(label: String, onClick: () -> Unit) {
     }
 }
 
+/** One line that explains a cover screen the first time it appears, and never again. */
+@Composable
+private fun FirstTimeHint(text: String, seen: EbbSettings.() -> Boolean, markSeen: EbbSettings.() -> Unit) {
+    val settings = androidx.compose.ui.platform.LocalContext.current.ebb.settings
+    val show = remember { !settings.seen().also { if (!it) settings.markSeen() } }
+    if (!show) return
+    Text(
+        text,
+        color = EbbColors.Sand,
+        style = EbbType.Caption,
+        textAlign = TextAlign.Center,
+        modifier = Modifier.padding(top = 10.dp)
+            .background(EbbColors.Night.copy(alpha = 0.5f), RoundedCornerShape(12.dp))
+            .padding(horizontal = 14.dp, vertical = 8.dp),
+    )
+}
+
 /** A quiet way to turn the wait into time on the big goal. Hidden while that stopwatch already runs. */
 @Composable
 private fun GoalPill(onFocus: () -> Unit) {
@@ -435,6 +458,11 @@ private fun BlockedScreen(
                 Spacer(Modifier.width(10.dp))
                 Text("${screen.label} is cooling down", color = EbbColors.Muted, style = EbbType.Title)
             }
+            FirstTimeHint(
+                "This app is resting until the timer ends. Swipe up to leave, or use a token if it's urgent.",
+                seen = { seenBlockedHint },
+                markSeen = { seenBlockedHint = true },
+            )
             Spacer(Modifier.weight(1f))
             CoverCenter(screen.message, left)
             Spacer(Modifier.weight(1.2f))
