@@ -10,6 +10,7 @@ import android.graphics.PorterDuff
 import android.graphics.PorterDuffXfermode
 import android.graphics.Shader
 import android.os.SystemClock
+import android.util.Log
 import android.util.LruCache
 import androidx.activity.compose.LocalActivity
 import androidx.compose.animation.core.Animatable
@@ -362,6 +363,18 @@ private object SeaCache : LruCache<String, SeaArt>(MAX_CACHE_BYTES) {
  * and some phones kill memory-heavy background apps, which would stop the watcher with it.
  */
 fun releaseSeaArt() = SeaCache.evictAll()
+
+/**
+ * Cuts a scene ahead of time, such as the calm cover's during a session's last seconds, so the screen opens
+ * with its sea already drawn instead of fading it in once it's cut. [screen] is the full window size.
+ */
+suspend fun warmSeaArt(sea: Sea, screen: IntSize) {
+    val key = SeaCache.keyFor(sea, screen)
+    if (SeaCache[key] != null) return
+    val art = withContext(Dispatchers.Default) { cutScene(sea, screen).also { it.prepare() } }
+    SeaCache.put(key, art)
+    Log.i("EbbSea", "warmed $key")
+}
 
 /** The paper sea behind a screen. Only the frame clock changes, so nothing recomposes as it moves. */
 @Composable

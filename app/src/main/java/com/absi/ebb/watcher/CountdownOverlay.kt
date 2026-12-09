@@ -22,15 +22,18 @@ import com.absi.ebb.ui.EbbColors
 private const val TAG = "EbbCountdown"
 private const val APPEAR_MS = 400f
 private const val LEAVE_MS = 260f
-private const val HANDOFF_LEAVE_MS = 380f
+private const val HANDOFF_LEAVE_MS = 320f
+// At zero the veil sinks to night over about as long as the cover takes to open, so the hand-over is one
+// unbroken motion rather than a quick dip and a wait in the dark.
+private const val DIP_MS = 450f
 // The cover usually appears within a few hundred milliseconds. This only frees the screen if it never does.
 private const val HANDOFF_TIMEOUT_MS = 2_500L
 // Lets the cover draw its first frame under the veil before the veil lifts.
-private const val COVER_SETTLE_MS = 220L
+private const val COVER_SETTLE_MS = 80L
 private const val DIGIT_ARRIVAL = 0.25f
 
 /**
- * Draws the final countdown over the open app: a veil that slowly darkens toward the cover's night, a soft
+ * Draws the final countdown over the open app: a light veil that leaves the app plainly visible, a soft
  * circle breathing with the sea, and the seconds left. Touches pass through, so a sentence can still be finished.
  *
  * It's an accessibility overlay, which the watcher may draw without the "Show over other apps" permission.
@@ -59,10 +62,10 @@ class CountdownOverlay(private val context: Context) {
         if (!current.handingOff) current.leave(LEAVE_MS)
     }
 
-    /** The cover is on its way: hold the veil dark until it arrives, so the app never flashes in between. */
+    /** The cover is on its way: dip to night and hold until it arrives, so the app never flashes in between. */
     fun handOff() {
         val current = view ?: return
-        current.handingOff = true
+        current.handOff()
         current.postDelayed({ current.leave(HANDOFF_LEAVE_MS) }, HANDOFF_TIMEOUT_MS)
     }
 
@@ -104,7 +107,9 @@ private class CountdownView(
     private val onGone: () -> Unit,
 ) : View(context) {
 
-    var handingOff = false
+    private var handOffAt: Long? = null
+    private var veilAtHandOff = 0f
+    val handingOff get() = handOffAt != null
     private var shownAt = SystemClock.elapsedRealtime()
     private var leavingSince: Long? = null
     private var leaveMs = LEAVE_MS
@@ -157,10 +162,25 @@ private class CountdownView(
         postInvalidateOnAnimation()
     }
 
+    fun handOff() {
+        if (handingOff) return
+        val now = SystemClock.elapsedRealtime()
+        veilAtHandOff = currentVeil(now)
+        handOffAt = now
+        postInvalidateOnAnimation()
+    }
+
+    /** How far the dip to night has gone, from 0 to 1. */
+    private fun dip(now: Long): Float {
+        val at = handOffAt ?: return 0f
+        val progress = ((now - at) / DIP_MS).coerceIn(0f, 1f)
+        return progress * progress * (3f - 2f * progress)
+    }
+
     private fun currentVeil(now: Long): Float {
+        if (handingOff) return veilAtHandOff + (1f - veilAtHandOff) * dip(now)
         val appear = ((now - shownAt) / APPEAR_MS).coerceIn(0f, 1f)
-        val target = if (handingOff) FinalCountdown.MAX_VEIL else FinalCountdown.veil(endsAt - now)
-        return target * appear
+        return FinalCountdown.veil(endsAt - now) * appear
     }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
@@ -188,8 +208,8 @@ private class CountdownView(
         veilPaint.color = withAlpha(night, veil)
         canvas.drawPaint(veilPaint)
 
-        // Once the cover is on its way, only the veil stays: the number has done its work.
-        val content = appear * lift * if (handingOff) 0f else 1f
+        // Once the cover is on its way, the number sinks into the night with the rest of the screen.
+        val content = appear * lift * (1f - dip(now))
         if (content > 0f) drawCountdown(canvas, now, content)
         postInvalidateOnAnimation()
     }

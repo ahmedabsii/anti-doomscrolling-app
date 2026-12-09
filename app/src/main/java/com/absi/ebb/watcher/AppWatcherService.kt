@@ -31,8 +31,15 @@ import com.absi.ebb.ebb
 import com.absi.ebb.progress.ProgressRules
 import com.absi.ebb.session.SessionAction
 import com.absi.ebb.session.SessionEngine
+import android.util.DisplayMetrics
+import android.view.WindowManager
+import androidx.compose.ui.unit.IntSize
+import com.absi.ebb.ui.Sea
+import com.absi.ebb.ui.releaseSeaArt
+import com.absi.ebb.ui.warmSeaArt
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.drop
@@ -66,6 +73,7 @@ class AppWatcherService : AccessibilityService() {
     private val instagramCheck = Runnable { checkInstagram() }
     private val countdown by lazy { CountdownOverlay(this) }
     private val countdownCheck = Runnable { watchFinalSeconds() }
+    private var warmCover: Job? = null
 
     private val wake = Runnable { step { it.onTimerDue(now()) } }
     private val modeWatcher by lazy {
@@ -212,9 +220,11 @@ class AppWatcherService : AccessibilityService() {
                 is SessionAction.StartCooldown -> {
                     store.addCooldown(day, action.groupId)
                     if (action.showSoothing) {
-                        // The countdown's veil is already dark, so the cover fades in under it rather than cutting in.
-                        startActivity(CooldownActivity.soothing(this, action.groupId, action.endsAt), fadeIn())
+                        // The countdown dips to night and the cover opens unseen beneath it, its sea already cut during
+                        // the countdown. A window animation would only add a slow fade on top, so there is none.
                         countdown.handOff()
+                        warmCover = null
+                        startActivity(CooldownActivity.soothing(this, action.groupId, action.endsAt), noAnimation())
                     }
                 }
                 is SessionAction.ShowBlocked -> showBlocked(action)
@@ -247,17 +257,49 @@ class AppWatcherService : AccessibilityService() {
         val group = current?.runningGroupId
         val remaining = if (current != null && group != null) current.remainingMs(group, now()) else null
         when (val step = FinalCountdown.plan(remaining, isInCall())) {
-            is CountdownStep.Show -> countdown.show(step.endsInMs)
+            is CountdownStep.Show -> {
+                countdown.show(step.endsInMs)
+                warmCover()
+            }
             is CountdownStep.LookAgain -> {
                 countdown.hide()
+                dropWarmCover()
                 handler.postDelayed(countdownCheck, step.delayMs)
             }
-            CountdownStep.Hide -> countdown.hide()
+            CountdownStep.Hide -> {
+                countdown.hide()
+                dropWarmCover()
+            }
         }
     }
 
-    private fun fadeIn(): Bundle =
-        ActivityOptions.makeCustomAnimation(this, android.R.anim.fade_in, android.R.anim.fade_out).toBundle()
+    /** Cuts the calm cover's sea during the countdown, so the cover opens already drawn on a slow phone. */
+    private fun warmCover() {
+        if (warmCover != null) return
+        warmCover = scope.launch { runCatching { warmSeaArt(Sea.DAWN, screenSize()) } }
+    }
+
+    /** No cover is coming after all, so the art goes again and the watcher stays lean in the background. */
+    private fun dropWarmCover() {
+        val job = warmCover ?: return
+        warmCover = null
+        job.cancel()
+        releaseSeaArt()
+    }
+
+    private fun screenSize(): IntSize {
+        val windows = getSystemService(WindowManager::class.java)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val bounds = windows.maximumWindowMetrics.bounds
+            return IntSize(bounds.width(), bounds.height())
+        }
+        val metrics = DisplayMetrics()
+        @Suppress("DEPRECATION")
+        windows.defaultDisplay.getRealMetrics(metrics)
+        return IntSize(metrics.widthPixels, metrics.heightPixels)
+    }
+
+    private fun noAnimation(): Bundle = ActivityOptions.makeCustomAnimation(this, 0, 0).toBundle()
 
     private fun showBlocked(action: SessionAction.ShowBlocked) {
         val chatsOpen = keepsChatsFree(action.packageName)

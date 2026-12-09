@@ -42,10 +42,11 @@ class FinalCountdownTest {
     }
 
     @Test
-    fun `the veil darkens from clear to nearly night`() {
+    fun `the veil deepens from clear to a light dim that leaves the app visible`() {
         assertEquals(0f, FinalCountdown.veil(5_000), 0.001f)
         assertEquals(FinalCountdown.MAX_VEIL, FinalCountdown.veil(0), 0.001f)
-        assertTrue(FinalCountdown.veil(2_500) in 0.3f..0.6f)
+        assertEquals(FinalCountdown.MAX_VEIL / 2, FinalCountdown.veil(2_500), 0.001f)
         assertTrue(FinalCountdown.veil(1_000) > FinalCountdown.veil(3_000))
+        assertTrue(FinalCountdown.MAX_VEIL <= 0.4f)
     }
 }

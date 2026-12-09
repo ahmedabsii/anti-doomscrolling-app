@@ -19,8 +19,8 @@ sealed interface CountdownStep {
  */
 object FinalCountdown {
 
-    /** How dark the veil gets at zero, just short of the cover's own night. */
-    const val MAX_VEIL = 0.9f
+    /** How dark the veil gets at zero: a light dim, so the app stays plainly visible behind the number. */
+    const val MAX_VEIL = 0.3f
 
     /** [remainingMs] is the running group's time left, or null when no group is running. */
     fun plan(remainingMs: Long?, inCall: Boolean): CountdownStep = when {
@@ -33,7 +33,7 @@ object FinalCountdown {
     /** The whole second shown on screen: 5 down to 1, never 0. */
     fun secondsShown(remainingMs: Long): Int = ((remainingMs + 999) / 1000).toInt().coerceIn(1, 5)
 
-    /** How dark the veil is: clear when the countdown starts, nearly the cover's night when it ends. */
+    /** How dark the veil is: clear when the countdown starts, a light dim when it ends. */
     fun veil(remainingMs: Long): Float {
         val progress = (1f - remainingMs.toFloat() / FINAL_COUNTDOWN_MS).coerceIn(0f, 1f)
         return MAX_VEIL * progress * progress * (3f - 2f * progress)
