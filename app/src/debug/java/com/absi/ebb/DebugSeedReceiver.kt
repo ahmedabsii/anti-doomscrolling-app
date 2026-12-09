@@ -25,6 +25,12 @@ class DebugSeedReceiver : BroadcastReceiver() {
                 )
                 Log.i(TAG, "group=$id")
             }
+            // Deletes the groups with this name, such as one made for a test, and leaves every other group alone.
+            "remove" -> {
+                val name = intent.getStringExtra("name") ?: return
+                app.store.groups().filter { it.name == name }.forEach { app.store.deleteGroup(it.id) }
+                Log.i(TAG, "removed=$name")
+            }
             // Shows first-time setup again on the next open, keeping groups and history.
             "setup" -> {
                 app.settings.onboarded = false

@@ -26,6 +26,9 @@ class SessionEngine(
 
     val isRunning: Boolean get() = running != null
 
+    /** The group whose timer is running now, if any. */
+    val runningGroupId: Long? get() = running?.groupId
+
     fun onForeground(packageName: String?, exempt: Boolean = false, now: Long): List<SessionAction> =
         update(now) {
             foregroundPackage = packageName

@@ -2,6 +2,7 @@ package com.absi.ebb.watcher
 
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.GestureDescription
+import android.app.ActivityOptions
 import android.app.KeyguardManager
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -12,6 +13,7 @@ import android.graphics.Rect
 import android.media.AudioManager
 import android.net.Uri
 import android.os.Build
+import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
@@ -62,6 +64,8 @@ class AppWatcherService : AccessibilityService() {
     private var arrivedInInstagram = false
     private var sentToChatsAt = 0L
     private val instagramCheck = Runnable { checkInstagram() }
+    private val countdown by lazy { CountdownOverlay(this) }
+    private val countdownCheck = Runnable { watchFinalSeconds() }
 
     private val wake = Runnable { step { it.onTimerDue(now()) } }
     private val modeWatcher by lazy {
@@ -130,6 +134,8 @@ class AppWatcherService : AccessibilityService() {
             return
         }
         foreground = packageName
+        // The cover has arrived under the countdown's veil, which can now lift.
+        if (packageName == this.packageName) countdown.coverShown()
         if (packageName != this.packageName && packageName != homePackage) lastRealApp = packageName
         Log.i(TAG, "foreground=$packageName")
         handler.removeCallbacks(instagramCheck)
@@ -149,6 +155,8 @@ class AppWatcherService : AccessibilityService() {
         handler.removeCallbacks(wake)
         handler.removeCallbacks(floatingCheck)
         handler.removeCallbacks(instagramCheck)
+        handler.removeCallbacks(countdownCheck)
+        countdown.remove()
         scope.cancel()
         runCatching { unregisterReceiver(screenEvents) }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) audio.removeOnModeChangedListener(modeWatcher)
@@ -204,7 +212,9 @@ class AppWatcherService : AccessibilityService() {
                 is SessionAction.StartCooldown -> {
                     store.addCooldown(day, action.groupId)
                     if (action.showSoothing) {
-                        startActivity(CooldownActivity.soothing(this, action.groupId, action.endsAt))
+                        // The countdown's veil is already dark, so the cover fades in under it rather than cutting in.
+                        startActivity(CooldownActivity.soothing(this, action.groupId, action.endsAt), fadeIn())
+                        countdown.handOff()
                     }
                 }
                 is SessionAction.ShowBlocked -> showBlocked(action)
@@ -217,6 +227,7 @@ class AppWatcherService : AccessibilityService() {
         app.store.saveStates(current.states())
         LiveSession.states.value = current.states()
         watchFloatingWindows()
+        watchFinalSeconds()
         handler.removeCallbacks(wake)
         val time = now()
         val next = listOfNotNull(
@@ -225,6 +236,28 @@ class AppWatcherService : AccessibilityService() {
         ).minOrNull() ?: return
         handler.postDelayed(wake, (next - time).coerceAtLeast(MIN_WAKE_MS))
     }
+
+    /**
+     * Counts the last seconds of a running session down over the app, so the cover arrives gently. Leaving the
+     * group, a chat, a locked screen or a call stops the session running, and the countdown lifts with it.
+     */
+    private fun watchFinalSeconds() {
+        handler.removeCallbacks(countdownCheck)
+        val current = engine
+        val group = current?.runningGroupId
+        val remaining = if (current != null && group != null) current.remainingMs(group, now()) else null
+        when (val step = FinalCountdown.plan(remaining, isInCall())) {
+            is CountdownStep.Show -> countdown.show(step.endsInMs)
+            is CountdownStep.LookAgain -> {
+                countdown.hide()
+                handler.postDelayed(countdownCheck, step.delayMs)
+            }
+            CountdownStep.Hide -> countdown.hide()
+        }
+    }
+
+    private fun fadeIn(): Bundle =
+        ActivityOptions.makeCustomAnimation(this, android.R.anim.fade_in, android.R.anim.fade_out).toBundle()
 
     private fun showBlocked(action: SessionAction.ShowBlocked) {
         val chatsOpen = keepsChatsFree(action.packageName)

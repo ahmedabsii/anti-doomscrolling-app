@@ -410,6 +410,22 @@ class SessionEngineTest {
     }
 
     @Test
+    fun `the running group is the one on screen, and none once you leave`() {
+        engine.onForeground(INSTAGRAM, now = 0)
+        val whileOpen = engine.runningGroupId
+        engine.onForeground(INSTAGRAM, exempt = true, now = MIN)
+        val inChats = engine.runningGroupId
+        engine.onForeground(REDDIT, now = 2 * MIN)
+        val inNews = engine.runningGroupId
+        engine.onForeground(MAPS, now = 3 * MIN)
+
+        assertEquals(SOCIAL, whileOpen)
+        assertNull(inChats)
+        assertEquals(NEWS, inNews)
+        assertNull(engine.runningGroupId)
+    }
+
+    @Test
     fun `time on a free screen never uses the session`() {
         engine.onForeground(INSTAGRAM, now = 0)
         engine.onForeground(INSTAGRAM, exempt = true, now = 2 * MIN)
