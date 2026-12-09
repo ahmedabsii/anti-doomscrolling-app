@@ -23,12 +23,13 @@ import com.absi.ebb.ui.EbbColors
 
 object SessionNotifications {
 
-    // Android fixes a channel's sound when it's made, so the chimes needed new channels.
-    private const val CHANNEL_WARNING = "session_warning"
-    private const val CHANNEL_READY = "session_ready"
-    private const val CHANNEL_WINS = "wins"
-    // Made by earlier versions: one silent channel for both session notifications, and wins without the chime.
-    private val OLD_CHANNELS = listOf("sessions", "wins_quiet")
+    // Android fixes a channel's sound when it's made, so a new sound needs a new channel.
+    private const val CHANNEL_WARNING = "time_running_out"
+    private const val CHANNEL_READY = "cooldown_over"
+    private const val CHANNEL_WINS = "calm_days"
+    // Made by earlier versions. Some held their sound by a resource number, which moves when sounds are added,
+    // so they could play the wrong chime.
+    private val OLD_CHANNELS = listOf("sessions", "wins_quiet", "wins", "session_warning", "session_ready")
     private const val WIN_ID = 1
 
     private const val WARNING_LIFETIME_MS = 2 * 60_000L
@@ -83,8 +84,12 @@ object SessionNotifications {
         .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
         .build()
 
-    private fun sound(context: Context, @RawRes raw: Int) =
-        Uri.parse("${ContentResolver.SCHEME_ANDROID_RESOURCE}://${context.packageName}/$raw")
+    /**
+     * A sound's address by its name, such as android.resource://com.absi.ebb/raw/chime_ready. A channel keeps the
+     * address forever, and unlike a resource number, a name doesn't move when other sounds are added.
+     */
+    fun sound(context: Context, @RawRes raw: Int): Uri =
+        Uri.parse("${ContentResolver.SCHEME_ANDROID_RESOURCE}://${context.packageName}/raw/${context.resources.getResourceEntryName(raw)}")
 
     private fun idFor(groupId: Long) = 1000 + groupId.toInt()
 

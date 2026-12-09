@@ -5,12 +5,10 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
-import android.content.ContentResolver
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.media.AudioAttributes
-import android.net.Uri
 import androidx.compose.ui.graphics.toArgb
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
@@ -19,12 +17,15 @@ import com.absi.ebb.MainActivity
 import com.absi.ebb.R
 import com.absi.ebb.ebb
 import com.absi.ebb.ui.EbbColors
+import com.absi.ebb.watcher.SessionNotifications
 
 /** Focus's notifications: the running stopwatch, the goal reached, and the coach's suggestions. */
 object FocusNotifications {
 
     private const val CHANNEL_RUNNING = "focus_running"
-    private const val CHANNEL_GOAL = "focus_goal"
+    private const val CHANNEL_GOAL = "daily_goal"
+    // An earlier build's goal channel, which held its sound by a resource number that can move.
+    private const val OLD_CHANNEL_GOAL = "focus_goal"
 
     private const val RUNNING_ID = 2
     private const val REACHED_ID = 3
@@ -35,12 +36,15 @@ object FocusNotifications {
             .setUsage(AudioAttributes.USAGE_NOTIFICATION)
             .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
             .build()
-        val chime = Uri.parse("${ContentResolver.SCHEME_ANDROID_RESOURCE}://${context.packageName}/${R.raw.chime_ready}")
-        context.getSystemService(NotificationManager::class.java).createNotificationChannels(
+        val chime = SessionNotifications.sound(context, R.raw.chime_ready)
+        val manager = context.getSystemService(NotificationManager::class.java)
+        manager.deleteNotificationChannel(OLD_CHANNEL_GOAL)
+        manager.createNotificationChannels(
             listOf(
                 NotificationChannel(CHANNEL_RUNNING, "Focus stopwatch", NotificationManager.IMPORTANCE_LOW).apply {
                     description = "Shows while a stopwatch runs, so it's easy to stop."
                     setShowBadge(false)
+                    setSound(null, null)
                 },
                 NotificationChannel(CHANNEL_GOAL, "Daily goal", NotificationManager.IMPORTANCE_DEFAULT).apply {
                     description = "When you reach your daily goal, and now and then a thought about moving it."
