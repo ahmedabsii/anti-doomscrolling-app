@@ -195,9 +195,12 @@ class AppWatcherService : AccessibilityService() {
     }
 
     private fun reloadGroups() {
+        val before = groups.map(Group::id).toSet()
         engine?.let { handle(it.onTimerDue(now())) }
         engine?.let { app.store.saveStates(it.states()) }
         loadEngine()
+        // A deleted group's "2 minutes left" or "ready" no longer means anything.
+        (before - groups.map(Group::id).toSet()).forEach { SessionNotifications.clear(this, it) }
     }
 
     private fun step(event: (SessionEngine) -> List<SessionAction>) {

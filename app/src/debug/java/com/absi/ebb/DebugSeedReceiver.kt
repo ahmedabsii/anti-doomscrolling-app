@@ -59,6 +59,21 @@ class DebugSeedReceiver : BroadcastReceiver() {
                 }
                 Log.i(TAG, "focus-clear")
             }
+            // Forgets usage and counts left by groups that no longer exist, such as test groups, so they don't
+            // show in today's totals. Groups that still exist keep all their history.
+            "forget-removed" -> {
+                val kept = app.store.groups().joinToString(",") { it.id.toString() }.ifEmpty { "-1" }
+                val db = app.store.writableDatabase
+                val usage = db.delete("daily_usage", "group_id NOT IN ($kept)", null)
+                val counts = db.delete("daily_counts", "group_id NOT IN ($kept)", null)
+                Log.i(TAG, "forgot usage=$usage counts=$counts")
+            }
+            // Shows each cover screen's one-time hint again.
+            "hints" -> {
+                app.settings.seenCalmHint = false
+                app.settings.seenBlockedHint = false
+                Log.i(TAG, "hints")
+            }
             // Shows first-time setup again on the next open, keeping groups and history.
             "setup" -> {
                 app.settings.onboarded = false

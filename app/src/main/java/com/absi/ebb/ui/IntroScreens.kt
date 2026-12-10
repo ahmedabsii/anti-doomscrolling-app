@@ -58,8 +58,9 @@ import com.absi.ebb.ebb
 private enum class IntroPage(val sea: Sea) {
     MISSION(Sea.WELCOME),
     WHY(Sea.MORNING),
-    HOW(Sea.LOW_TIDE),
-    STORY(Sea.DAWN),
+    // The words sit high on this page, so the sun can rise below them.
+    HOW(Sea.DAWN),
+    STORY(Sea.LOW_TIDE),
     COVER(Sea.NIGHT),
     FOCUS(Sea.DUSK),
 }
@@ -76,7 +77,9 @@ internal fun IntroScreen(replay: Boolean, onDone: () -> Unit) {
     var index by remember { mutableIntStateOf(0) }
     val pages = IntroPage.entries
     val last = pages.lastIndex
-    fun next() = if (index < last) index++ else onDone()
+    fun next() {
+        if (index < last) index++
+    }
     fun back() {
         if (index > 0) index--
     }
@@ -94,23 +97,29 @@ internal fun IntroScreen(replay: Boolean, onDone: () -> Unit) {
         PaperSea(
             page.sea,
             Modifier.pointerInput(shown) {
+                // One page per swipe, however long the swipe, so no page slips past unseen.
                 var pulled = 0f
+                var turned = false
                 detectVerticalDragGestures(
-                    onDragStart = { pulled = 0f },
+                    onDragStart = {
+                        pulled = 0f
+                        turned = false
+                    },
                     onVerticalDrag = { _, drag ->
                         pulled += drag
+                        if (turned) return@detectVerticalDragGestures
                         if (pulled < -PULL_PX) {
-                            pulled = 0f
-                            next()
+                            turned = true
+                            if (shown == index) next()
                         } else if (pulled > PULL_PX) {
-                            pulled = 0f
-                            back()
+                            turned = true
+                            if (shown == index) back()
                         }
                     },
                 )
             }.then(
                 // The last page has a text field and a button, so a stray tap there mustn't move on.
-                if (shown == last) Modifier else Modifier.clickable(MutableInteractionSource(), null) { next() },
+                if (shown == last) Modifier else Modifier.clickable(remember { MutableInteractionSource() }, null) { if (shown == index) next() },
             ),
         ) {
             Column(

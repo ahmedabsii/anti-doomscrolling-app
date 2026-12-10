@@ -61,7 +61,8 @@ object FocusNotifications {
         }
         val notification = builder(context, CHANNEL_RUNNING)
             .setContentTitle(title)
-            .setContentText("Focusing. ${focusTime(todayMs)} today so far.")
+            // The clock moves on its own, so the words describe it rather than repeat a number that would go stale.
+            .setContentText("Focusing. The clock shows today's total.")
             .setUsesChronometer(true)
             // The clock shows the day's total, counting on from what came before this run.
             .setWhen(System.currentTimeMillis() - todayMs)
