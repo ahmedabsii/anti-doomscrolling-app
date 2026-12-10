@@ -5,7 +5,7 @@ Everything here is synthesised, so a sound can be re-tuned below and rendered ag
 
     python3 tools/sound/zen.py                  # every candidate, into tools/sound/build/
     python3 tools/sound/zen.py --only loop      # just the loop candidates (or: chimes)
-    python3 tools/sound/zen.py --install d a a  # copy the chosen loop, warning and ready candidates into res/raw
+    python3 tools/sound/zen.py --install e e e  # copy the chosen loop, warning and ready candidates into res/raw
 
 The loop (sound_zen.ogg) is exactly 100 s: ten breaths of 4 s in and 6 s out, starting at the top of an in-breath,
 the same clock as Breath.kt. CooldownSound seeks to elapsedRealtime mod the duration, so the bowl lands on each
@@ -43,7 +43,7 @@ OUT = Path(__file__).resolve().parent / "build"
 
 # Used when sound_river.ogg is gone: its measured integrated loudness.
 REFERENCE_LUFS = -25.9
-CHIME_LUFS = -18.0
+CHIME_LUFS = -27.0  # the user wanted the calm chimes half as loud as -21 LUFS
 PEAK_CEILING = 10 ** (-1.0 / 20)
 
 
@@ -192,7 +192,7 @@ BOWL = [
 ]
 
 
-def bowl(f0, seconds, rng, strike=1.0, ring=1.0, brightness=1.0, beating=1.0, thud=1.0):
+def bowl(f0, seconds, rng, strike=1.0, ring=1.0, brightness=1.0, beating=1.0, thud=1.0, attack=0.006):
     """One soft mallet strike on a bowl. Returns (2, n)."""
     n = int(seconds * SR)
     t = np.arange(n) / SR
@@ -206,22 +206,11 @@ def bowl(f0, seconds, rng, strike=1.0, ring=1.0, brightness=1.0, beating=1.0, th
         for side, position in ((-1, -0.35 + 0.1 * i), (1, 0.35 - 0.1 * i)):
             tone = np.sin(2 * np.pi * (hz + side * beating * beat / 2) * t + rng.uniform(0, 2 * np.pi))
             out += pan(tone * decay * level * 0.5, position)
-    out *= 1 - np.exp(-t / 0.006)  # felt mallet: no click
+    out *= 1 - np.exp(-t / attack)  # felt mallet: no click; a longer attack swells in instead
     thump = rng.normal(size=n) * np.exp(-t / 0.012) * 0.04 * thud
     thump = np.convolve(thump, np.hanning(41) / 20, mode="same")
     out += pan(thump, 0.0)
     return out * strike
-
-
-def drop(seconds, rng, hz=None):
-    """A water drop: a tiny bubble ringing with a quick upward chirp. Returns (2, n)."""
-    n = int(seconds * SR)
-    t = np.arange(n) / SR
-    hz = hz or rng.uniform(700, 1400)
-    rise = rng.uniform(8, 16)  # the pitch climbs as the bubble rises
-    cycles = hz * (t + rise * t * t / 2)
-    tone = np.sin(2 * np.pi * cycles) * np.exp(-t / rng.uniform(0.012, 0.022)) * (1 - np.exp(-t / 0.0007))
-    return pan(tone, rng.uniform(-0.6, 0.6))
 
 
 def place(track, sound, at_s, wrap):
@@ -465,55 +454,52 @@ def finish_chime(x):
 
 
 def hum(seconds, rng, singers):
-    """A short closed-lip hum under a chime."""
+    """A short, rounded, far-away hum under a chime, the same voice as loop E: no buzz in it."""
     n = int(seconds * SR)
     t = np.arange(n) / SR
     f = np.fft.rfftfreq(n, 1 / SR)
     out = np.zeros((2, n))
-    env = fade(t, 0.0, 0.25, seconds - 0.05, 1.1)
+    env = fade(t, 0.0, 0.45, seconds - 0.05, 1.2)
     for singer in singers:
-        freq = singer.hz * (1 - 0.01 * np.exp(-t / 0.15) + 0.002 * np.sin(2 * np.pi * 4.6 * t) * smoothstep(t - 0.4))
-        out += pan(glottal(freq, rng) * env * singer.gain, singer.position)
+        freq = singer.hz * (1 - 0.006 * np.exp(-t / 0.2) + 0.0015 * np.sin(2 * np.pi * 4.6 * t) * smoothstep(t - 0.5))
+        out += pan(glottal(freq, rng, 1500.0, 2.6, 0.004) * env * singer.gain, singer.position)
     return circular(out, vowel_response(f, "m", np.mean([s.hz for s in singers])))
+
+
+def calm_bowl(hz, rng, strike=1.0):
+    """A bowl in loop E's style: dark, slowly beating, no thump, swelling in rather than struck."""
+    return bowl(hz, CHIME_S, rng, strike=strike, ring=0.6, brightness=0.45, beating=0.35, thud=0.0, attack=0.035)
 
 
 def chime(kind: str, variant: str, scratch) -> np.ndarray:
     rng = np.random.default_rng({"warning": 101, "ready": 202}[kind] + ord(variant))
     n = int(CHIME_S * SR)
-    room = room_ir(rng, seconds=2.0, t60=1.6)
+    room = room_ir(rng, seconds=2.4, t60=2.2)
     out = np.zeros((2, n))
     if kind == "warning":
-        # One soft bowl: a gentle "two minutes left".
-        hz = {"a": 587.33, "b": 587.33, "c": 440.0}[variant]
-        place(out, bowl(hz, CHIME_S, rng, ring=0.35, brightness=0.8), 0.02, wrap=False)
-        if variant == "b":
-            for at, pitch in ((0.32, 1250), (0.61, 980), (0.93, 1420)):
-                place(out, drop(0.2, rng, pitch) * 0.55, at, wrap=False)
+        # One dark bowl: a gentle "two minutes left".
+        hz = {"d": A4, "e": D4}[variant]
+        place(out, calm_bowl(hz, rng), 0.02, wrap=False)
+        singers = [Singer(D3, 1.0, 0.0)]
     else:
-        # Two rising bowl notes, a fifth apart: "the cooldown is over".
-        low, high = {"a": (440.0, 659.25), "b": (440.0, 659.25), "c": (392.0, 587.33)}[variant]
-        place(out, bowl(low, CHIME_S, rng, ring=0.35, brightness=0.8) * 0.85, 0.02, wrap=False)
-        place(out, bowl(high, CHIME_S, rng, ring=0.3, brightness=0.75), 0.42, wrap=False)
-        if variant in ("a", "c"):
-            singers = [Singer(A2 if variant == "a" else 98.0, 1.0, -0.2), Singer(low / 2, 0.6, 0.25)]
-            murmur = hum(CHIME_S, rng, singers)
-            peak = np.abs(out).max()
-            out += murmur / np.abs(murmur).max() * peak * 0.35
-        else:
-            for at, pitch in ((0.18, 1100), (0.66, 1350), (0.9, 900), (1.2, 1500)):
-                place(out, drop(0.2, rng, pitch) * 0.5, at, wrap=False)
-    out = reverb_once(out, room, 0.4)
+        # Two dark bowls rising a fourth or fifth: "the cooldown is over".
+        low, high = {"d": (A4, 587.33), "e": (D4, A4)}[variant]
+        place(out, calm_bowl(low, rng, 0.85), 0.02, wrap=False)
+        place(out, calm_bowl(high, rng), 0.5, wrap=False)
+        singers = [Singer(D3, 1.0, -0.2), Singer(A2, 0.5, 0.25)]
+    murmur = hum(CHIME_S, rng, singers)
+    out += murmur / np.abs(murmur).max() * np.abs(out).max() * 0.3
+    out = reverb_once(out, room, 0.8)
     f = np.fft.rfftfreq(n, 1 / SR)
     return finish_chime(circular(out, high_pass(f, 120.0)))
 
 
+# Calm, in loop E's style. (A first, brighter set of struck bowls and water drops felt too sharp on the phone.)
 CHIMES = {
-    ("warning", "a"): "one soft D bowl",
-    ("warning", "b"): "the same D bowl with three water drops",
-    ("warning", "c"): "one lower A bowl, darker",
-    ("ready", "a"): "A then E bowls rising, over a short closed-lip hum",
-    ("ready", "b"): "A then E bowls rising, with four water drops",
-    ("ready", "c"): "G then D bowls rising, over a deeper hum",
+    ("warning", "d"): "one dark A bowl swelling in over a far hum",
+    ("warning", "e"): "one lower dark D bowl over a far hum, softer still",
+    ("ready", "d"): "A then D dark bowls rising, over a far hum",
+    ("ready", "e"): "D then A dark bowls rising, lower, over a far hum",
 }
 
 
