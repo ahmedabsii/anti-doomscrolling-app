@@ -37,7 +37,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -53,8 +52,6 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.absi.ebb.LiveSession
-import com.absi.ebb.MainActivity
-import com.absi.ebb.focus.FocusKind
 import com.absi.ebb.data.CooldownSoundChoice
 import com.absi.ebb.data.EbbSettings
 import com.absi.ebb.ebb
@@ -86,9 +83,9 @@ class CooldownActivity : ComponentActivity() {
                 // The screens ask about the token each second, so a cover still up at midnight offers the new one.
                 when (val current = screen) {
                     is CoverScreen.Soothing ->
-                        SoothingScreen(current, ebb::emergencyTokensLeft, ::openForEmergency, ::focusOnGoal, ::leave)
+                        SoothingScreen(current, ebb::emergencyTokensLeft, ::openForEmergency, ::leave)
                     is CoverScreen.Blocked ->
-                        BlockedScreen(current, ebb::emergencyTokensLeft, ::openForEmergency, ::openChats, ::focusOnGoal, ::leave)
+                        BlockedScreen(current, ebb::emergencyTokensLeft, ::openForEmergency, ::openChats, ::leave)
                     null -> Unit
                 }
             }
@@ -147,17 +144,6 @@ class CooldownActivity : ComponentActivity() {
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
             )
         }.onFailure { leave() }
-        finish()
-    }
-
-    /** Turns the wait into goal time: starts the big-goal stopwatch and opens Focus, where it's running. */
-    private fun focusOnGoal() {
-        ebb.focus.start(FocusKind.GOAL)
-        startActivity(
-            Intent(this, MainActivity::class.java)
-                .putExtra(MainActivity.EXTRA_FOCUS, true)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP),
-        )
         finish()
     }
 
@@ -252,7 +238,6 @@ private fun SoothingScreen(
     screen: CoverScreen.Soothing,
     tokensLeft: () -> Int,
     onEmergency: (Long) -> Unit,
-    onFocus: () -> Unit,
     onLeave: () -> Unit,
 ) {
     val left = rememberTimeLeft(screen.endsAt)
@@ -296,7 +281,6 @@ private fun SoothingScreen(
             Spacer(Modifier.weight(1.3f))
             Text(if (breathingIn) "Breathe in" else "Breathe out", color = EbbColors.Soft, style = EbbType.Body)
             Spacer(Modifier.height(14.dp))
-            GoalPill(onFocus)
             EmergencyToken(tokensLeft()) { onEmergency(screen.groupId) }
         }
         if (canClose) {
@@ -387,21 +371,6 @@ private fun FirstTimeHint(text: String, seen: EbbSettings.() -> Boolean, markSee
     )
 }
 
-/** A quiet way to turn the wait into time on the big goal. Hidden while that stopwatch already runs. */
-@Composable
-private fun GoalPill(onFocus: () -> Unit) {
-    val running by androidx.compose.ui.platform.LocalContext.current.ebb.focus.running.collectAsState()
-    if (running?.kind == FocusKind.GOAL) return
-    val shape = RoundedCornerShape(50)
-    Box(
-        Modifier.clip(shape).background(EbbColors.Night.copy(alpha = 0.55f)).border(0.5.dp, EbbColors.Sand.copy(alpha = 0.5f), shape)
-            .clickable(onClick = onFocus).padding(horizontal = 20.dp, vertical = 10.dp),
-    ) {
-        Text("Spend this time on your goal", color = EbbColors.Sand, style = EbbType.Caption)
-    }
-    Spacer(Modifier.height(14.dp))
-}
-
 /** One of today's ways back in. The first tap asks again, so a stray touch can't spend a token. */
 @Composable
 private fun EmergencyToken(left: Int, onUse: () -> Unit) {
@@ -441,7 +410,6 @@ private fun BlockedScreen(
     tokensLeft: () -> Int,
     onEmergency: (Long) -> Unit,
     onChats: () -> Unit,
-    onFocus: () -> Unit,
     onLeave: () -> Unit,
 ) {
     val left = rememberTimeLeft(screen.endsAt)
@@ -470,7 +438,6 @@ private fun BlockedScreen(
                 PillButton("Back to chats", onChats)
                 Spacer(Modifier.height(16.dp))
             }
-            GoalPill(onFocus)
             EmergencyToken(tokensLeft()) { onEmergency(screen.groupId) }
         }
         Box(Modifier.align(Alignment.BottomCenter).systemBarsPadding()) { SwipeUpHint("Swipe up to leave") }

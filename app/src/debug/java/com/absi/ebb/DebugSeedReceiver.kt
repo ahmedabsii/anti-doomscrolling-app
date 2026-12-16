@@ -31,34 +31,6 @@ class DebugSeedReceiver : BroadcastReceiver() {
                 app.store.groups().filter { it.name == name }.forEach { app.store.deleteGroup(it.id) }
                 Log.i(TAG, "removed=$name")
             }
-            // Seeds big-goal time on each of the last few days, such as --ei days 4 --el ms 3600000, to try the coach.
-            "focus" -> {
-                val days = intent.getIntExtra("days", 4)
-                val ms = intent.getLongExtra("ms", 60 * 60_000L)
-                val zone = app.zoneOffsetMs()
-                (1..days).forEach { back ->
-                    val noon = (today - back) * 86_400_000L - zone + 12 * 3_600_000L
-                    app.store.addFocus(com.absi.ebb.focus.FocusKind.GOAL, noon, ms, zone)
-                }
-                app.settings.goalSetDay = today - days
-                Log.i(TAG, "focus days=$days ms=$ms")
-            }
-            // Runs today's goal check now, as if it were the first unlock of the day.
-            "coach" -> {
-                app.settings.coachAskedDay = Long.MIN_VALUE
-                app.settings.coachSuggestion = null
-                app.focus.review(today)
-                Log.i(TAG, "coach=${app.settings.coachSuggestion?.encode()}")
-            }
-            // Forgets all Focus time and goal settings, such as after a test.
-            "focus-clear" -> {
-                app.focus.stop()
-                app.store.writableDatabase.delete("focus_sessions", null, null)
-                listOf("goal_set_day", "goal_reached_day", "coach_asked_day", "coach_suggestion", "daily_goal_ms").forEach {
-                    context.getSharedPreferences("ebb", Context.MODE_PRIVATE).edit().remove(it).apply()
-                }
-                Log.i(TAG, "focus-clear")
-            }
             // Forgets usage and counts left by groups that no longer exist, such as test groups, so they don't
             // show in today's totals. Groups that still exist keep all their history.
             "forget-removed" -> {

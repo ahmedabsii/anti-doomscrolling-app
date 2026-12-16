@@ -9,8 +9,6 @@ import android.text.TextUtils
 import com.absi.ebb.data.EbbSettings
 import com.absi.ebb.data.EbbStore
 import com.absi.ebb.data.InstalledApps
-import com.absi.ebb.focus.FocusNotifications
-import com.absi.ebb.focus.FocusTimer
 import com.absi.ebb.progress.ProgressRules
 import com.absi.ebb.session.GroupState
 import com.absi.ebb.session.StableClock
@@ -29,18 +27,12 @@ class EbbApp : Application() {
     lateinit var apps: InstalledApps
         private set
 
-    /** The Focus stopwatches, made when first needed. */
-    val focus: FocusTimer by lazy { FocusTimer(this) }
-
     override fun onCreate() {
         super.onCreate()
         store = EbbStore(this)
         settings = EbbSettings(this)
         apps = InstalledApps(this)
         SessionNotifications.createChannels(this)
-        FocusNotifications.createChannels(this)
-        // A stopwatch left running when Sip was closed carries on, with its notification.
-        if (settings.focusRunning != null) focus.resume()
     }
 
     override fun onTrimMemory(level: Int) {

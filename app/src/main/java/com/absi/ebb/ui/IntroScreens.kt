@@ -26,35 +26,26 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import com.absi.ebb.ebb
 
-/** The intro's pages, top to bottom: why Sip exists, how it works, and what to do with the time it gives back. */
+/** The intro's pages, top to bottom: why Sip exists, how it works, and what happens when time is up. */
 private enum class IntroPage(val sea: Sea) {
     MISSION(Sea.WELCOME),
     WHY(Sea.MORNING),
@@ -62,7 +53,6 @@ private enum class IntroPage(val sea: Sea) {
     HOW(Sea.DAWN),
     STORY(Sea.LOW_TIDE),
     COVER(Sea.NIGHT),
-    FOCUS(Sea.DUSK),
 }
 
 private const val PULL_PX = 140f
@@ -118,12 +108,12 @@ internal fun IntroScreen(replay: Boolean, onDone: () -> Unit) {
                     },
                 )
             }.then(
-                // The last page has a text field and a button, so a stray tap there mustn't move on.
+                // The last page ends with a button, so a stray tap there mustn't move on.
                 if (shown == last) Modifier else Modifier.clickable(remember { MutableInteractionSource() }, null) { if (shown == index) next() },
             ),
         ) {
             Column(
-                Modifier.fillMaxSize().systemBarsPadding().imePadding().padding(horizontal = 30.dp),
+                Modifier.fillMaxSize().systemBarsPadding().padding(horizontal = 30.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 when (page) {
@@ -131,8 +121,7 @@ internal fun IntroScreen(replay: Boolean, onDone: () -> Unit) {
                     IntroPage.WHY -> WhyPage()
                     IntroPage.HOW -> HowPage()
                     IntroPage.STORY -> StoryPage()
-                    IntroPage.COVER -> CoverPage()
-                    IntroPage.FOCUS -> FocusPage(replay, onDone)
+                    IntroPage.COVER -> CoverPage(replay, onDone)
                 }
                 PageDots(shown, pages.size)
                 if (shown < last) SwipeUpHint(if (shown == 0) "Swipe up to begin" else "Swipe up") else Spacer(Modifier.height(18.dp))
@@ -252,7 +241,7 @@ private fun ColumnScope.StoryPage() {
 }
 
 @Composable
-private fun ColumnScope.CoverPage() {
+private fun ColumnScope.CoverPage(replay: Boolean, onDone: () -> Unit) {
     Spacer(Modifier.height(48.dp))
     Text("When time is up", color = EbbColors.Text, style = EbbType.Headline, textAlign = TextAlign.Center)
     Spacer(Modifier.height(22.dp))
@@ -270,6 +259,13 @@ private fun ColumnScope.CoverPage() {
         }
     }
     Spacer(Modifier.weight(1f))
+    Box(
+        Modifier.clip(RoundedCornerShape(50)).background(EbbColors.Sea).clickable(onClick = onDone)
+            .padding(horizontal = 30.dp, vertical = 14.dp),
+    ) {
+        Text(if (replay) "Done" else "Set up Sip", color = EbbColors.Text, style = EbbType.Title)
+    }
+    Spacer(Modifier.height(20.dp))
 }
 
 @Composable
@@ -278,49 +274,6 @@ private fun CoverStep(title: String, detail: String) {
         Text(title, color = EbbColors.Text, style = EbbType.Title)
         Text(detail, color = EbbColors.Muted, style = EbbType.Caption)
     }
-}
-
-@Composable
-private fun ColumnScope.FocusPage(replay: Boolean, onDone: () -> Unit) {
-    val app = LocalContext.current.ebb
-    var goal by remember { mutableStateOf(app.settings.goalName) }
-    Spacer(Modifier.height(48.dp))
-    Text("Spend it on\nwhat matters", color = EbbColors.Text, style = EbbType.Headline, textAlign = TextAlign.Center)
-    Spacer(Modifier.height(14.dp))
-    Text(
-        "Focus has two stopwatches: one for your big goal, one for other important work. Reach your daily goal " +
-            "and Sip notices. Miss it for a while and Sip helps you ease it, so you stay consistent.",
-        color = EbbColors.Soft,
-        style = EbbType.Body,
-        textAlign = TextAlign.Center,
-    )
-    Spacer(Modifier.height(24.dp))
-    Text("What's your big goal?", color = EbbColors.Soft, style = EbbType.Caption, modifier = Modifier.fillMaxWidth())
-    Spacer(Modifier.height(8.dp))
-    val shape = RoundedCornerShape(16.dp)
-    Box(Modifier.fillMaxWidth().clip(shape).background(EbbColors.Deep).padding(horizontal = 16.dp, vertical = 13.dp)) {
-        BasicTextField(
-            value = goal,
-            onValueChange = { goal = it.take(60) },
-            singleLine = true,
-            textStyle = EbbType.Body.copy(color = EbbColors.Text),
-            cursorBrush = SolidColor(EbbColors.Sand),
-            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Done),
-            modifier = Modifier.fillMaxWidth(),
-        )
-        if (goal.isEmpty()) Text("Optional, such as “Finish my degree”", color = EbbColors.Muted, style = EbbType.Body)
-    }
-    Spacer(Modifier.weight(1f))
-    val shapePill = RoundedCornerShape(50)
-    Box(
-        Modifier.clip(shapePill).background(EbbColors.Sea).clickable {
-            if (goal.isNotBlank()) app.focus.setGoalName(goal)
-            onDone()
-        }.padding(horizontal = 30.dp, vertical = 14.dp),
-    ) {
-        Text(if (replay) "Done" else "Set up Sip", color = EbbColors.Text, style = EbbType.Title)
-    }
-    Spacer(Modifier.height(20.dp))
 }
 
 @Composable

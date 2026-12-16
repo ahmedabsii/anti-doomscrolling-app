@@ -48,11 +48,6 @@
             android:name=".watcher.NotificationTap"
             android:exported="false" />
 
-        <!-- The Stop, Raise and Keep buttons on Focus notifications. Not exported either. -->
-        <receiver
-            android:name=".focus.FocusActions"
-            android:exported="false" />
-
         <service
             android:name=".watcher.AppWatcherService"
             android:exported="true"

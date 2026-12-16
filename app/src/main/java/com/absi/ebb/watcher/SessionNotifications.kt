@@ -29,7 +29,11 @@ object SessionNotifications {
     private const val CHANNEL_WINS = "calm_days"
     // Made by earlier versions. Some held their sound by a resource number, which moves when sounds are added,
     // so they could play the wrong chime.
-    private val OLD_CHANNELS = listOf("sessions", "wins_quiet", "wins", "session_warning", "session_ready")
+    private val OLD_CHANNELS = listOf(
+        "sessions", "wins_quiet", "wins", "session_warning", "session_ready",
+        // Focus's channels, while it's parked. See parked/focus.
+        "focus_goal", "focus_running", "daily_goal",
+    )
     private const val WIN_ID = 1
 
     private const val WARNING_LIFETIME_MS = 2 * 60_000L

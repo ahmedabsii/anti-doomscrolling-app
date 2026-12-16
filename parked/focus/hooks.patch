@@ -1,0 +1,649 @@
+diff --git b/app/src/debug/java/com/absi/ebb/DebugSeedReceiver.kt a/app/src/debug/java/com/absi/ebb/DebugSeedReceiver.kt
+index 168015a..7e55392 100644
+--- b/app/src/debug/java/com/absi/ebb/DebugSeedReceiver.kt
++++ a/app/src/debug/java/com/absi/ebb/DebugSeedReceiver.kt
+@@ -31,6 +31,34 @@ class DebugSeedReceiver : BroadcastReceiver() {
+                 app.store.groups().filter { it.name == name }.forEach { app.store.deleteGroup(it.id) }
+                 Log.i(TAG, "removed=$name")
+             }
++            // Seeds big-goal time on each of the last few days, such as --ei days 4 --el ms 3600000, to try the coach.
++            "focus" -> {
++                val days = intent.getIntExtra("days", 4)
++                val ms = intent.getLongExtra("ms", 60 * 60_000L)
++                val zone = app.zoneOffsetMs()
++                (1..days).forEach { back ->
++                    val noon = (today - back) * 86_400_000L - zone + 12 * 3_600_000L
++                    app.store.addFocus(com.absi.ebb.focus.FocusKind.GOAL, noon, ms, zone)
++                }
++                app.settings.goalSetDay = today - days
++                Log.i(TAG, "focus days=$days ms=$ms")
++            }
++            // Runs today's goal check now, as if it were the first unlock of the day.
++            "coach" -> {
++                app.settings.coachAskedDay = Long.MIN_VALUE
++                app.settings.coachSuggestion = null
++                app.focus.review(today)
++                Log.i(TAG, "coach=${app.settings.coachSuggestion?.encode()}")
++            }
++            // Forgets all Focus time and goal settings, such as after a test.
++            "focus-clear" -> {
++                app.focus.stop()
++                app.store.writableDatabase.delete("focus_sessions", null, null)
++                listOf("goal_set_day", "goal_reached_day", "coach_asked_day", "coach_suggestion", "daily_goal_ms").forEach {
++                    context.getSharedPreferences("ebb", Context.MODE_PRIVATE).edit().remove(it).apply()
++                }
++                Log.i(TAG, "focus-clear")
++            }
+             // Forgets usage and counts left by groups that no longer exist, such as test groups, so they don't
+             // show in today's totals. Groups that still exist keep all their history.
+             "forget-removed" -> {
+diff --git b/app/src/main/AndroidManifest.xml a/app/src/main/AndroidManifest.xml
+index 6d86bc1..7d0c4d1 100644
+--- b/app/src/main/AndroidManifest.xml
++++ a/app/src/main/AndroidManifest.xml
+@@ -48,6 +48,11 @@
+             android:name=".watcher.NotificationTap"
+             android:exported="false" />
+ 
++        <!-- The Stop, Raise and Keep buttons on Focus notifications. Not exported either. -->
++        <receiver
++            android:name=".focus.FocusActions"
++            android:exported="false" />
++
+         <service
+             android:name=".watcher.AppWatcherService"
+             android:exported="true"
+diff --git b/app/src/main/java/com/absi/ebb/EbbApp.kt a/app/src/main/java/com/absi/ebb/EbbApp.kt
+index c471079..a576e3e 100644
+--- b/app/src/main/java/com/absi/ebb/EbbApp.kt
++++ a/app/src/main/java/com/absi/ebb/EbbApp.kt
+@@ -9,6 +9,8 @@ import android.text.TextUtils
+ import com.absi.ebb.data.EbbSettings
+ import com.absi.ebb.data.EbbStore
+ import com.absi.ebb.data.InstalledApps
++import com.absi.ebb.focus.FocusNotifications
++import com.absi.ebb.focus.FocusTimer
+ import com.absi.ebb.progress.ProgressRules
+ import com.absi.ebb.session.GroupState
+ import com.absi.ebb.session.StableClock
+@@ -27,12 +29,18 @@ class EbbApp : Application() {
+     lateinit var apps: InstalledApps
+         private set
+ 
++    /** The Focus stopwatches, made when first needed. */
++    val focus: FocusTimer by lazy { FocusTimer(this) }
++
+     override fun onCreate() {
+         super.onCreate()
+         store = EbbStore(this)
+         settings = EbbSettings(this)
+         apps = InstalledApps(this)
+         SessionNotifications.createChannels(this)
++        FocusNotifications.createChannels(this)
++        // A stopwatch left running when Sip was closed carries on, with its notification.
++        if (settings.focusRunning != null) focus.resume()
+     }
+ 
+     override fun onTrimMemory(level: Int) {
+diff --git b/app/src/main/java/com/absi/ebb/MainActivity.kt a/app/src/main/java/com/absi/ebb/MainActivity.kt
+index 94f9ffd..9dad606 100644
+--- b/app/src/main/java/com/absi/ebb/MainActivity.kt
++++ a/app/src/main/java/com/absi/ebb/MainActivity.kt
+@@ -23,7 +23,10 @@ class MainActivity : ComponentActivity() {
+         setContent {
+             EbbTheme {
+                 key(opens) {
+-                    EbbRoot(celebrate = intent.getBooleanExtra(EXTRA_CELEBRATE, false))
++                    EbbRoot(
++                        celebrate = intent.getBooleanExtra(EXTRA_CELEBRATE, false),
++                        focus = intent.getBooleanExtra(EXTRA_FOCUS, false),
++                    )
+                 }
+             }
+         }
+@@ -37,5 +40,8 @@ class MainActivity : ComponentActivity() {
+ 
+     companion object {
+         const val EXTRA_CELEBRATE = "celebrate"
++
++        /** Opens on the Focus tab, as Focus notifications do. */
++        const val EXTRA_FOCUS = "focus"
+     }
+ }
+diff --git b/app/src/main/java/com/absi/ebb/cooldown/CooldownActivity.kt a/app/src/main/java/com/absi/ebb/cooldown/CooldownActivity.kt
+index ecf2776..b77b607 100644
+--- b/app/src/main/java/com/absi/ebb/cooldown/CooldownActivity.kt
++++ a/app/src/main/java/com/absi/ebb/cooldown/CooldownActivity.kt
+@@ -37,6 +37,7 @@ import androidx.compose.runtime.Composable
+ import androidx.compose.runtime.LaunchedEffect
+ import androidx.compose.runtime.getValue
+ import androidx.compose.runtime.mutableStateOf
++import androidx.compose.runtime.collectAsState
+ import androidx.compose.runtime.produceState
+ import androidx.compose.runtime.remember
+ import androidx.compose.runtime.setValue
+@@ -52,6 +53,8 @@ import androidx.compose.ui.input.pointer.pointerInput
+ import androidx.compose.ui.text.style.TextAlign
+ import androidx.compose.ui.unit.dp
+ import com.absi.ebb.LiveSession
++import com.absi.ebb.MainActivity
++import com.absi.ebb.focus.FocusKind
+ import com.absi.ebb.data.CooldownSoundChoice
+ import com.absi.ebb.data.EbbSettings
+ import com.absi.ebb.ebb
+@@ -83,9 +86,9 @@ class CooldownActivity : ComponentActivity() {
+                 // The screens ask about the token each second, so a cover still up at midnight offers the new one.
+                 when (val current = screen) {
+                     is CoverScreen.Soothing ->
+-                        SoothingScreen(current, ebb::emergencyTokensLeft, ::openForEmergency, ::leave)
++                        SoothingScreen(current, ebb::emergencyTokensLeft, ::openForEmergency, ::focusOnGoal, ::leave)
+                     is CoverScreen.Blocked ->
+-                        BlockedScreen(current, ebb::emergencyTokensLeft, ::openForEmergency, ::openChats, ::leave)
++                        BlockedScreen(current, ebb::emergencyTokensLeft, ::openForEmergency, ::openChats, ::focusOnGoal, ::leave)
+                     null -> Unit
+                 }
+             }
+@@ -147,6 +150,17 @@ class CooldownActivity : ComponentActivity() {
+         finish()
+     }
+ 
++    /** Turns the wait into goal time: starts the big-goal stopwatch and opens Focus, where it's running. */
++    private fun focusOnGoal() {
++        ebb.focus.start(FocusKind.GOAL)
++        startActivity(
++            Intent(this, MainActivity::class.java)
++                .putExtra(MainActivity.EXTRA_FOCUS, true)
++                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP),
++        )
++        finish()
++    }
++
+     private fun leave() {
+         startActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+         finish()
+@@ -238,6 +252,7 @@ private fun SoothingScreen(
+     screen: CoverScreen.Soothing,
+     tokensLeft: () -> Int,
+     onEmergency: (Long) -> Unit,
++    onFocus: () -> Unit,
+     onLeave: () -> Unit,
+ ) {
+     val left = rememberTimeLeft(screen.endsAt)
+@@ -281,6 +296,7 @@ private fun SoothingScreen(
+             Spacer(Modifier.weight(1.3f))
+             Text(if (breathingIn) "Breathe in" else "Breathe out", color = EbbColors.Soft, style = EbbType.Body)
+             Spacer(Modifier.height(14.dp))
++            GoalPill(onFocus)
+             EmergencyToken(tokensLeft()) { onEmergency(screen.groupId) }
+         }
+         if (canClose) {
+@@ -371,6 +387,21 @@ private fun FirstTimeHint(text: String, seen: EbbSettings.() -> Boolean, markSee
+     )
+ }
+ 
++/** A quiet way to turn the wait into time on the big goal. Hidden while that stopwatch already runs. */
++@Composable
++private fun GoalPill(onFocus: () -> Unit) {
++    val running by androidx.compose.ui.platform.LocalContext.current.ebb.focus.running.collectAsState()
++    if (running?.kind == FocusKind.GOAL) return
++    val shape = RoundedCornerShape(50)
++    Box(
++        Modifier.clip(shape).background(EbbColors.Night.copy(alpha = 0.55f)).border(0.5.dp, EbbColors.Sand.copy(alpha = 0.5f), shape)
++            .clickable(onClick = onFocus).padding(horizontal = 20.dp, vertical = 10.dp),
++    ) {
++        Text("Spend this time on your goal", color = EbbColors.Sand, style = EbbType.Caption)
++    }
++    Spacer(Modifier.height(14.dp))
++}
++
+ /** One of today's ways back in. The first tap asks again, so a stray touch can't spend a token. */
+ @Composable
+ private fun EmergencyToken(left: Int, onUse: () -> Unit) {
+@@ -410,6 +441,7 @@ private fun BlockedScreen(
+     tokensLeft: () -> Int,
+     onEmergency: (Long) -> Unit,
+     onChats: () -> Unit,
++    onFocus: () -> Unit,
+     onLeave: () -> Unit,
+ ) {
+     val left = rememberTimeLeft(screen.endsAt)
+@@ -438,6 +470,7 @@ private fun BlockedScreen(
+                 PillButton("Back to chats", onChats)
+                 Spacer(Modifier.height(16.dp))
+             }
++            GoalPill(onFocus)
+             EmergencyToken(tokensLeft()) { onEmergency(screen.groupId) }
+         }
+         Box(Modifier.align(Alignment.BottomCenter).systemBarsPadding()) { SwipeUpHint("Swipe up to leave") }
+diff --git b/app/src/main/java/com/absi/ebb/data/EbbStore.kt a/app/src/main/java/com/absi/ebb/data/EbbStore.kt
+index 8c44374..8b941d2 100644
+--- b/app/src/main/java/com/absi/ebb/data/EbbStore.kt
++++ a/app/src/main/java/com/absi/ebb/data/EbbStore.kt
+@@ -6,6 +6,9 @@ import android.database.Cursor
+ import android.database.sqlite.SQLiteDatabase
+ import android.database.sqlite.SQLiteOpenHelper
+ import androidx.core.content.edit
++import com.absi.ebb.focus.FocusKind
++import com.absi.ebb.focus.FocusRules
++import com.absi.ebb.focus.GoalCoach
+ import com.absi.ebb.session.BootAnchor
+ import com.absi.ebb.session.GroupRules
+ import com.absi.ebb.session.GroupState
+@@ -82,10 +85,7 @@ class EbbStore(context: Context) : SQLiteOpenHelper(context, "ebb.db", null, 5)
+         if (oldVersion < 5) createFocusSessions(db)
+     }
+ 
+-    /**
+-     * Each stretch of Focus stopwatch time, split at midnight so every row belongs to one day. Focus is parked
+-     * (see parked/focus), but its table stays: phones already have it, and any time saved in it is kept.
+-     */
++    /** Each stretch of Focus stopwatch time, split at midnight so every row belongs to one day. */
+     private fun createFocusSessions(db: SQLiteDatabase) = db.execSQL(
+         """CREATE TABLE focus_sessions(id INTEGER PRIMARY KEY AUTOINCREMENT, day INTEGER NOT NULL,
+            kind TEXT NOT NULL, started_at INTEGER NOT NULL, ms INTEGER NOT NULL)""",
+@@ -240,6 +240,46 @@ class EbbStore(context: Context) : SQLiteOpenHelper(context, "ebb.db", null, 5)
+         return days
+     }
+ 
++    /** Files a stretch of stopwatch time, splitting it at midnight so each day gets its own share. */
++    fun addFocus(kind: FocusKind, startWallMs: Long, ms: Long, zoneOffsetMs: Long) {
++        val db = writableDatabase
++        db.transaction {
++            var startedAt = startWallMs
++            FocusRules.splitByDay(startWallMs, ms, zoneOffsetMs).forEach { (day, share) ->
++                db.insertOrThrow(
++                    "focus_sessions",
++                    null,
++                    ContentValues().apply {
++                        put("day", day)
++                        put("kind", kind.name)
++                        put("started_at", startedAt)
++                        put("ms", share)
++                    },
++                )
++                startedAt += share
++            }
++        }
++        changed()
++    }
++
++    /** Stopwatch time of one kind on each day in the range, with zero for days without any. */
++    fun focusByDay(fromDay: Long, toDay: Long, kind: FocusKind): List<Long> {
++        if (fromDay > toDay) return emptyList()
++        val totals = mutableMapOf<Long, Long>()
++        readableDatabase.rawQuery(
++            "SELECT day, SUM(ms) FROM focus_sessions WHERE kind = ? AND day BETWEEN ? AND ? GROUP BY day",
++            arrayOf(kind.name, fromDay.toString(), toDay.toString()),
++        ).useRows { totals[it.getLong(0)] = it.getLong(1) }
++        return (fromDay..toDay).map { totals[it] ?: 0L }
++    }
++
++    /** The first day the stopwatches were ever used, or null if never. */
++    fun firstFocusDay(): Long? {
++        readableDatabase.rawQuery("SELECT MIN(day) FROM focus_sessions", null).use {
++            return if (it.moveToFirst() && !it.isNull(0)) it.getLong(0) else null
++        }
++    }
++
+     fun firstDay(): Long? {
+         readableDatabase.rawQuery("SELECT MIN(day) FROM daily_usage", null).use {
+             return if (it.moveToFirst() && !it.isNull(0)) it.getLong(0) else null
+@@ -370,6 +410,49 @@ class EbbSettings(context: Context) {
+         get() = prefs.getLong("last_review_day", Long.MIN_VALUE)
+         set(value) = prefs.edit { putLong("last_review_day", value) }
+ 
++    /** The Focus stopwatch running now, if any, and when it started on the stable clock and the phone's clock. */
++    var focusRunning: FocusKind?
++        get() = FocusKind.stored(prefs.getString("focus_running", null))
++        set(value) = prefs.edit { putString("focus_running", value?.name) }
++
++    var focusStartedAt: Long
++        get() = prefs.getLong("focus_started_at", 0)
++        set(value) = prefs.edit { putLong("focus_started_at", value) }
++
++    var focusStartedWall: Long
++        get() = prefs.getLong("focus_started_wall", 0)
++        set(value) = prefs.edit { putLong("focus_started_wall", value) }
++
++    /** What the big goal is, in the person's own words. Optional. */
++    var goalName: String
++        get() = prefs.getString("goal_name", "").orEmpty()
++        set(value) = prefs.edit { putString("goal_name", value) }
++
++    /** How much big-goal time a day counts as reaching the goal. */
++    var dailyGoalMs: Long
++        get() = prefs.getLong("daily_goal_ms", GoalCoach.DEFAULT_GOAL_MS)
++        set(value) = prefs.edit { putLong("daily_goal_ms", value) }
++
++    /** The day the daily goal was last set. The coach only looks at days since then. */
++    var goalSetDay: Long
++        get() = prefs.getLong("goal_set_day", Long.MIN_VALUE)
++        set(value) = prefs.edit { putLong("goal_set_day", value) }
++
++    /** The day the goal was last reached and told, so it's told once a day. */
++    var goalReachedDay: Long
++        get() = prefs.getLong("goal_reached_day", Long.MIN_VALUE)
++        set(value) = prefs.edit { putLong("goal_reached_day", value) }
++
++    /** The day the coach last suggested a change, so it waits a week before the next. */
++    var coachAskedDay: Long
++        get() = prefs.getLong("coach_asked_day", Long.MIN_VALUE)
++        set(value) = prefs.edit { putLong("coach_asked_day", value) }
++
++    /** A suggestion not answered yet, shown on the Focus screen until it is. */
++    var coachSuggestion: GoalCoach.Suggestion?
++        get() = GoalCoach.Suggestion.decode(prefs.getString("coach_suggestion", null))
++        set(value) = prefs.edit { putString("coach_suggestion", value?.encode()) }
++
+     var bootAnchor: BootAnchor?
+         get() = if (prefs.contains("boot_count")) {
+             BootAnchor(prefs.getInt("boot_count", 0), prefs.getLong("wall_at_boot", 0))
+diff --git b/app/src/main/java/com/absi/ebb/ui/Components.kt a/app/src/main/java/com/absi/ebb/ui/Components.kt
+index 87db378..068eb98 100644
+--- b/app/src/main/java/com/absi/ebb/ui/Components.kt
++++ a/app/src/main/java/com/absi/ebb/ui/Components.kt
+@@ -213,6 +213,9 @@ enum class Glyph(val path: String) {
+     CHECK("M5 13l4 4 10-10"),
+     NEXT("M9 5l7 7-7 7"),
+     UP("M6 14l6-6 6 6"),
++    TIMER("M12 6a7.500 7.500 0 1 1 0 15 7.500 7.500 0 0 1 0-15zM12 10v3.500l2.500 1.500M10 2.500h4"),
++    PLAY("M8 5.500v13l10-6.500z"),
++    STOP("M7.500 7.500h9v9h-9z"),
+     LOCK("M7.500 11h9a2.500 2.500 0 0 1 2.500 2.500v5a2.500 2.500 0 0 1-2.500 2.500h-9a2.500 2.500 0 0 1-2.500-2.500v-5a2.500 2.500 0 0 1 2.500-2.500zM8 11V8a4 4 0 0 1 8 0v3"),
+ }
+ 
+@@ -280,6 +283,7 @@ fun SwipeUpHint(text: String, modifier: Modifier = Modifier) {
+ 
+ enum class Tab(val label: String, val glyph: Glyph) {
+     GROUPS("Groups", Glyph.GRID),
++    FOCUS("Focus", Glyph.TIMER),
+     PROGRESS("Progress", Glyph.BARS),
+     SETTINGS("Settings", Glyph.GEAR),
+ }
+diff --git b/app/src/main/java/com/absi/ebb/ui/IntroScreens.kt a/app/src/main/java/com/absi/ebb/ui/IntroScreens.kt
+index c7535a8..06a53ea 100644
+--- b/app/src/main/java/com/absi/ebb/ui/IntroScreens.kt
++++ a/app/src/main/java/com/absi/ebb/ui/IntroScreens.kt
+@@ -26,26 +26,35 @@ import androidx.compose.foundation.layout.Spacer
+ import androidx.compose.foundation.layout.fillMaxSize
+ import androidx.compose.foundation.layout.fillMaxWidth
+ import androidx.compose.foundation.layout.height
++import androidx.compose.foundation.layout.imePadding
+ import androidx.compose.foundation.layout.padding
+ import androidx.compose.foundation.layout.size
+ import androidx.compose.foundation.layout.systemBarsPadding
+ import androidx.compose.foundation.layout.width
+ import androidx.compose.foundation.shape.RoundedCornerShape
++import androidx.compose.foundation.text.BasicTextField
++import androidx.compose.foundation.text.KeyboardOptions
+ import androidx.compose.material3.Text
+ import androidx.compose.runtime.Composable
+ import androidx.compose.runtime.getValue
+ import androidx.compose.runtime.mutableIntStateOf
++import androidx.compose.runtime.mutableStateOf
+ import androidx.compose.runtime.remember
+ import androidx.compose.runtime.setValue
+ import androidx.compose.ui.Alignment
+ import androidx.compose.ui.Modifier
+ import androidx.compose.ui.draw.clip
++import androidx.compose.ui.graphics.SolidColor
+ import androidx.compose.ui.input.pointer.pointerInput
++import androidx.compose.ui.platform.LocalContext
+ import androidx.compose.ui.text.font.FontWeight
++import androidx.compose.ui.text.input.ImeAction
++import androidx.compose.ui.text.input.KeyboardCapitalization
+ import androidx.compose.ui.text.style.TextAlign
+ import androidx.compose.ui.unit.dp
++import com.absi.ebb.ebb
+ 
+-/** The intro's pages, top to bottom: why Sip exists, how it works, and what happens when time is up. */
++/** The intro's pages, top to bottom: why Sip exists, how it works, and what to do with the time it gives back. */
+ private enum class IntroPage(val sea: Sea) {
+     MISSION(Sea.WELCOME),
+     WHY(Sea.MORNING),
+@@ -53,6 +62,7 @@ private enum class IntroPage(val sea: Sea) {
+     HOW(Sea.DAWN),
+     STORY(Sea.LOW_TIDE),
+     COVER(Sea.NIGHT),
++    FOCUS(Sea.DUSK),
+ }
+ 
+ private const val PULL_PX = 140f
+@@ -108,12 +118,12 @@ internal fun IntroScreen(replay: Boolean, onDone: () -> Unit) {
+                     },
+                 )
+             }.then(
+-                // The last page ends with a button, so a stray tap there mustn't move on.
++                // The last page has a text field and a button, so a stray tap there mustn't move on.
+                 if (shown == last) Modifier else Modifier.clickable(remember { MutableInteractionSource() }, null) { if (shown == index) next() },
+             ),
+         ) {
+             Column(
+-                Modifier.fillMaxSize().systemBarsPadding().padding(horizontal = 30.dp),
++                Modifier.fillMaxSize().systemBarsPadding().imePadding().padding(horizontal = 30.dp),
+                 horizontalAlignment = Alignment.CenterHorizontally,
+             ) {
+                 when (page) {
+@@ -121,7 +131,8 @@ internal fun IntroScreen(replay: Boolean, onDone: () -> Unit) {
+                     IntroPage.WHY -> WhyPage()
+                     IntroPage.HOW -> HowPage()
+                     IntroPage.STORY -> StoryPage()
+-                    IntroPage.COVER -> CoverPage(replay, onDone)
++                    IntroPage.COVER -> CoverPage()
++                    IntroPage.FOCUS -> FocusPage(replay, onDone)
+                 }
+                 PageDots(shown, pages.size)
+                 if (shown < last) SwipeUpHint(if (shown == 0) "Swipe up to begin" else "Swipe up") else Spacer(Modifier.height(18.dp))
+@@ -241,7 +252,7 @@ private fun ColumnScope.StoryPage() {
+ }
+ 
+ @Composable
+-private fun ColumnScope.CoverPage(replay: Boolean, onDone: () -> Unit) {
++private fun ColumnScope.CoverPage() {
+     Spacer(Modifier.height(48.dp))
+     Text("When time is up", color = EbbColors.Text, style = EbbType.Headline, textAlign = TextAlign.Center)
+     Spacer(Modifier.height(22.dp))
+@@ -259,13 +270,6 @@ private fun ColumnScope.CoverPage(replay: Boolean, onDone: () -> Unit) {
+         }
+     }
+     Spacer(Modifier.weight(1f))
+-    Box(
+-        Modifier.clip(RoundedCornerShape(50)).background(EbbColors.Sea).clickable(onClick = onDone)
+-            .padding(horizontal = 30.dp, vertical = 14.dp),
+-    ) {
+-        Text(if (replay) "Done" else "Set up Sip", color = EbbColors.Text, style = EbbType.Title)
+-    }
+-    Spacer(Modifier.height(20.dp))
+ }
+ 
+ @Composable
+@@ -276,6 +280,49 @@ private fun CoverStep(title: String, detail: String) {
+     }
+ }
+ 
++@Composable
++private fun ColumnScope.FocusPage(replay: Boolean, onDone: () -> Unit) {
++    val app = LocalContext.current.ebb
++    var goal by remember { mutableStateOf(app.settings.goalName) }
++    Spacer(Modifier.height(48.dp))
++    Text("Spend it on\nwhat matters", color = EbbColors.Text, style = EbbType.Headline, textAlign = TextAlign.Center)
++    Spacer(Modifier.height(14.dp))
++    Text(
++        "Focus has two stopwatches: one for your big goal, one for other important work. Reach your daily goal " +
++            "and Sip notices. Miss it for a while and Sip helps you ease it, so you stay consistent.",
++        color = EbbColors.Soft,
++        style = EbbType.Body,
++        textAlign = TextAlign.Center,
++    )
++    Spacer(Modifier.height(24.dp))
++    Text("What's your big goal?", color = EbbColors.Soft, style = EbbType.Caption, modifier = Modifier.fillMaxWidth())
++    Spacer(Modifier.height(8.dp))
++    val shape = RoundedCornerShape(16.dp)
++    Box(Modifier.fillMaxWidth().clip(shape).background(EbbColors.Deep).padding(horizontal = 16.dp, vertical = 13.dp)) {
++        BasicTextField(
++            value = goal,
++            onValueChange = { goal = it.take(60) },
++            singleLine = true,
++            textStyle = EbbType.Body.copy(color = EbbColors.Text),
++            cursorBrush = SolidColor(EbbColors.Sand),
++            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Done),
++            modifier = Modifier.fillMaxWidth(),
++        )
++        if (goal.isEmpty()) Text("Optional, such as “Finish my degree”", color = EbbColors.Muted, style = EbbType.Body)
++    }
++    Spacer(Modifier.weight(1f))
++    val shapePill = RoundedCornerShape(50)
++    Box(
++        Modifier.clip(shapePill).background(EbbColors.Sea).clickable {
++            if (goal.isNotBlank()) app.focus.setGoalName(goal)
++            onDone()
++        }.padding(horizontal = 30.dp, vertical = 14.dp),
++    ) {
++        Text(if (replay) "Done" else "Set up Sip", color = EbbColors.Text, style = EbbType.Title)
++    }
++    Spacer(Modifier.height(20.dp))
++}
++
+ @Composable
+ private fun Hint(text: String) {
+     Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+diff --git b/app/src/main/java/com/absi/ebb/ui/Screens.kt a/app/src/main/java/com/absi/ebb/ui/Screens.kt
+index e7f3da7..5765314 100644
+--- b/app/src/main/java/com/absi/ebb/ui/Screens.kt
++++ a/app/src/main/java/com/absi/ebb/ui/Screens.kt
+@@ -89,6 +89,7 @@ import com.absi.ebb.cooldown.CooldownSound
+ import com.absi.ebb.data.CooldownSoundChoice
+ import com.absi.ebb.data.Group
+ import com.absi.ebb.data.InstalledApp
++import com.absi.ebb.focus.FocusKind
+ import com.absi.ebb.ebb
+ import com.absi.ebb.isWatcherEnabled
+ import com.absi.ebb.progress.ProgressRules
+@@ -117,7 +118,7 @@ private sealed interface Route {
+ }
+ 
+ @Composable
+-fun EbbRoot(celebrate: Boolean) {
++fun EbbRoot(celebrate: Boolean, focus: Boolean = false) {
+     val app = LocalContext.current.ebb
+     val settings = app.settings
+     var appSound by remember { mutableStateOf(settings.appSound) }
+@@ -127,6 +128,7 @@ fun EbbRoot(celebrate: Boolean) {
+             when {
+                 !settings.onboarded -> Route.Intro(replay = false)
+                 celebrate -> Route.Celebrate
++                focus -> Route.Main(Tab.FOCUS)
+                 else -> Route.Main()
+             },
+         )
+@@ -148,6 +150,7 @@ fun EbbRoot(celebrate: Boolean) {
+                     onProgress = { route = Route.Main(Tab.PROGRESS) },
+                     tabs = { selected -> route = Route.Main(selected) },
+                 )
++                Tab.FOCUS -> FocusScreen(tabs = { selected -> route = Route.Main(selected) })
+                 Tab.PROGRESS -> ProgressScreen(
+                     onCelebrate = { route = Route.Celebrate },
+                     tabs = { selected -> route = Route.Main(selected) },
+@@ -303,7 +306,7 @@ private fun rememberNow(): Long {
+ 
+ /** Today's day, which moves on at midnight even while the screen stays open. */
+ @Composable
+-private fun rememberToday(): Long {
++internal fun rememberToday(): Long {
+     val app = LocalContext.current.ebb
+     val today by produceState(app.today()) {
+         while (true) {
+@@ -334,7 +337,7 @@ private fun statusOf(group: Group, state: GroupState?, now: Long): GroupStatus {
+ }
+ 
+ @Composable
+-private fun TabbedScreen(sea: Sea, tab: Tab, tabs: (Tab) -> Unit, body: @Composable (ScrollState) -> Unit) {
++internal fun TabbedScreen(sea: Sea, tab: Tab, tabs: (Tab) -> Unit, body: @Composable (ScrollState) -> Unit) {
+     val scroll = rememberScrollState()
+     PaperSea(sea) {
+         Box(Modifier.fillMaxSize().systemBarsPadding()) {
+@@ -735,6 +738,10 @@ private fun ProgressScreen(onCelebrate: () -> Unit, tabs: (Tab) -> Unit) {
+                 Shore(streak.current)
+             }
+         }
++        Spacer(Modifier.height(12.dp))
++        FocusVersusScroll(weekMs, remember(revision, today) {
++            FocusKind.entries.sumOf { kind -> store.focusByDay(today - 6, today, kind).sum() }
++        }) { tabs(Tab.FOCUS) }
+         if (byApp.isNotEmpty()) {
+             Spacer(Modifier.height(12.dp))
+             PaperCard(Modifier.fillMaxWidth()) {
+@@ -809,6 +816,34 @@ private val DETAILS_LANE = 84.dp
+  * A bar for each day. Holding a bar shows that day's details above it, and sliding along moves them
+  * from day to day. A tap shows or hides one day's details.
+  */
++/** Where the week's time went: toward what matters, or into the scroll. */
++@Composable
++private fun FocusVersusScroll(scrollMs: Long, focusMs: Long, onOpen: () -> Unit) {
++    val both = (scrollMs + focusMs).coerceAtLeast(1)
++    PaperCard(Modifier.fillMaxWidth().clickable(onClick = onOpen)) {
++        Column(Modifier.padding(horizontal = 18.dp, vertical = 14.dp)) {
++            Text("This week\u2019s time", color = EbbColors.Text, style = EbbType.Title)
++            Text(
++                when {
++                    focusMs == 0L -> "Start a Focus stopwatch to see it here"
++                    focusMs >= scrollMs -> "More on what matters than on the scroll"
++                    else -> "Every focused hour tips the balance"
++                },
++                color = EbbColors.Muted,
++                style = EbbType.Caption,
++            )
++            Row(Modifier.fillMaxWidth().padding(top = 12.dp).height(6.dp).clip(RoundedCornerShape(3.dp))) {
++                if (focusMs > 0) Box(Modifier.weight(focusMs.toFloat() / both).fillMaxHeight().background(EbbColors.Sand))
++                if (scrollMs > 0) Box(Modifier.weight(scrollMs.toFloat() / both).fillMaxHeight().background(EbbColors.Line))
++            }
++            Row(Modifier.padding(top = 8.dp)) {
++                Text("Focus ${hoursMinutes(focusMs)}", color = EbbColors.Sand, style = EbbType.Caption, modifier = Modifier.weight(1f))
++                Text("Scroll ${hoursMinutes(scrollMs)}", color = EbbColors.Muted, style = EbbType.Caption)
++            }
++        }
++    }
++}
++
+ @Composable
+ private fun DayBars(days: List<DayUse>, today: Long) {
+     // The chosen day, kept by date, so it simply isn't shown on another week's bars.
+@@ -941,7 +976,7 @@ private fun SettingsScreen(appSound: Boolean, onAppSound: (Boolean) -> Unit, onH
+         }
+         Spacer(Modifier.height(20.dp))
+         PaperCard(Modifier.fillMaxWidth()) {
+-            SettingRow("How Sip works", "The intro again: sessions and the cover screen.", onHowItWorks)
++            SettingRow("How Sip works", "The intro again: sessions, the cover screen and Focus.", onHowItWorks)
+         }
+         Spacer(Modifier.height(12.dp))
+         PaperCard(Modifier.fillMaxWidth()) {
+diff --git b/app/src/main/java/com/absi/ebb/watcher/AppWatcherService.kt a/app/src/main/java/com/absi/ebb/watcher/AppWatcherService.kt
+index ebb4dc5..8864760 100644
+--- b/app/src/main/java/com/absi/ebb/watcher/AppWatcherService.kt
++++ a/app/src/main/java/com/absi/ebb/watcher/AppWatcherService.kt
+@@ -484,6 +484,8 @@ class AppWatcherService : AccessibilityService() {
+         settings.lastReviewDay = today
+         // A clock that ran far ahead and came back leaves nothing to look back on.
+         if (lastReview > today) return
++        // The first look of the day is also when the goal coach thinks about the days before.
++        app.focus.review(today)
+         val first = app.store.firstDay() ?: return
+         // Each look happens on a day the watcher saw, so the day of the last look is the one not looked back on yet.
+         val day = if (lastReview == Long.MIN_VALUE) today - 1 else lastReview
+diff --git b/app/src/main/java/com/absi/ebb/watcher/SessionNotifications.kt a/app/src/main/java/com/absi/ebb/watcher/SessionNotifications.kt
+index 43d1b9d..2c8c3ef 100644
+--- b/app/src/main/java/com/absi/ebb/watcher/SessionNotifications.kt
++++ a/app/src/main/java/com/absi/ebb/watcher/SessionNotifications.kt
+@@ -29,11 +29,7 @@ object SessionNotifications {
+     private const val CHANNEL_WINS = "calm_days"
+     // Made by earlier versions. Some held their sound by a resource number, which moves when sounds are added,
+     // so they could play the wrong chime.
+-    private val OLD_CHANNELS = listOf(
+-        "sessions", "wins_quiet", "wins", "session_warning", "session_ready",
+-        // Focus's channels, while it's parked. See parked/focus.
+-        "focus_goal", "focus_running", "daily_goal",
+-    )
++    private val OLD_CHANNELS = listOf("sessions", "wins_quiet", "wins", "session_warning", "session_ready")
+     private const val WIN_ID = 1
+ 
+     private const val WARNING_LIFETIME_MS = 2 * 60_000L
