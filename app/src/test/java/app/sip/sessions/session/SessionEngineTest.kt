@@ -18,6 +18,7 @@ private const val YOUTUBE = "com.google.android.youtube"
 private const val MUSIC = "com.google.android.apps.youtube.music"
 private const val REDDIT = "com.reddit.frontpage"
 private const val MAPS = "com.google.android.apps.maps"
+private const val PHONE = "com.google.android.dialer"
 private const val SOCIAL = 1L
 private const val NEWS = 2L
 
@@ -535,6 +536,70 @@ class SessionEngineTest {
         val callEnded = engine.onCall(active = false, now = 14 * MIN)
 
         assertEquals(listOf(false), callEnded.attempts())
+    }
+
+    /** Cools the social group down, opens YouTube during a call, then ends the call from its own screen. */
+    private fun endCallOverYouTube() {
+        coolSocialDown()
+        engine.onCall(active = true, now = 12 * MIN)
+        engine.onForeground(YOUTUBE, now = 13 * MIN)
+        engine.onForeground(PHONE, now = 14 * MIN)
+        engine.onCall(active = false, now = 15 * MIN)
+    }
+
+    @Test
+    fun `a cooling app coming back from behind the call screen is not an attempt`() {
+        endCallOverYouTube()
+
+        val cameBack = engine.onForeground(YOUTUBE, now = 15 * MIN + 500)
+
+        assertEquals(listOf(false), cameBack.attempts())
+    }
+
+    @Test
+    fun `going elsewhere after a call and then opening the cooling app is an attempt`() {
+        endCallOverYouTube()
+        engine.onForeground(MAPS, now = 15 * MIN + 500)
+
+        val opened = engine.onForeground(YOUTUBE, now = 16 * MIN)
+
+        assertEquals(listOf(true), opened.attempts())
+    }
+
+    @Test
+    fun `opening a different cooling app after a call is an attempt`() {
+        endCallOverYouTube()
+
+        val opened = engine.onForeground(MUSIC, now = 15 * MIN + 500)
+
+        assertEquals(listOf(true), opened.attempts())
+    }
+
+    @Test
+    fun `a call screen that closes just before the call ends leaves no attempt, even with the screen dark`() {
+        coolSocialDown()
+        engine.onCall(active = true, now = 12 * MIN)
+        engine.onForeground(YOUTUBE, now = 13 * MIN)
+        engine.onForeground(PHONE, now = 14 * MIN)
+        engine.onScreen(on = false, now = 14 * MIN + 100)
+        engine.onForeground(YOUTUBE, now = 15 * MIN)
+        engine.onCall(active = false, now = 15 * MIN + 100)
+
+        val lit = engine.onScreen(on = true, now = 15 * MIN + 200)
+
+        assertEquals(listOf(false), lit.attempts())
+    }
+
+    @Test
+    fun `an app whose session ran out during a call is not an attempt when the call screen closes`() {
+        engine.onForeground(YOUTUBE, now = 0)
+        engine.onCall(active = true, now = 5 * MIN)
+        engine.onForeground(PHONE, now = 11 * MIN)
+        engine.onCall(active = false, now = 12 * MIN)
+
+        val cameBack = engine.onForeground(YOUTUBE, now = 12 * MIN + 500)
+
+        assertEquals(listOf(false), cameBack.attempts())
     }
 
     @Test

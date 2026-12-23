@@ -25,6 +25,9 @@ class SessionEngine(
     private var justOpened = false
     private var screenOn = true
     private var inCall = false
+
+    /** The last group app open during a call. Coming back from behind the call screen isn't reaching for it. */
+    private var openInCall: String? = null
     private var running: RunningUse? = null
 
     val isRunning: Boolean get() = running != null
@@ -34,8 +37,14 @@ class SessionEngine(
 
     fun onForeground(packageName: String?, exempt: Boolean = false, now: Long): List<SessionAction> =
         update(now) {
-            // The first app heard of after a start was already open, so nobody has just reached for it.
-            if (packageName != foregroundPackage || (foregroundExempt && !exempt)) justOpened = foregroundPackage != null
+            if (packageName != foregroundPackage) {
+                // The first app heard of after a start was already open, so nobody has just reached for it.
+                justOpened = foregroundPackage != null && !inCall && packageName != openInCall
+                // Only the first app to come forward after a call can have been behind its screen.
+                if (!inCall) openInCall = null
+            } else if (foregroundExempt && !exempt) {
+                justOpened = true
+            }
             foregroundPackage = packageName
             foregroundExempt = exempt
         }
@@ -86,6 +95,7 @@ class SessionEngine(
         val reclosed = endEmergencies(now)
         refillRestedGroups(now)
         change()
+        if (inCall && groupOnScreen() != null) openInCall = foregroundPackage
         warnNearTheEnd()
         val kicked = startDueCooldowns(now)
         applyForeground(now, coverBlocked && kicked.isEmpty(), reclosed)
