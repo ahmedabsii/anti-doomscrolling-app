@@ -21,7 +21,7 @@ The rest a group takes after its session runs out, when its apps are covered.
 _Avoid_: Break, lockout, ban
 
 **Combination**:
-The session and cooldown lengths a group has at a given time.
+The session and cooldown lengths a group has at a given time. Words shown to people call it "limits".
 _Avoid_: Plan, preset
 
 **Cover screen**:

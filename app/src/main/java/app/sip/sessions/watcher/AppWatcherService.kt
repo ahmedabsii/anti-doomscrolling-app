@@ -493,19 +493,19 @@ class AppWatcherService : AccessibilityService() {
         SessionNotifications.cooldownFinished(this, groupId, text)
     }
 
-    /** Shows a suggestion to rethink the limits once one is due and the moment is right. */
+    /** Shows a suggestion to rethink a combination once one is due and the moment is right. */
     private fun suggestIfDue() {
         val current = engine ?: return
         val settings = app.settings
         if (!settings.onboarded) return
-        val time = now()
+        val stableNow = now()
         val plan = SuggestionRules.plan(
             dueDay = settings.nextSuggestionDay,
             today = app.today(),
             time = LocalTime.now(),
             inUse = screenInUse && !isLocked(),
             hasGroups = groups.isNotEmpty(),
-            coolingDown = groups.any { !current.canEdit(it.id, time) },
+            coolingDown = groups.any { !current.canEdit(it.id, stableNow) },
         )
         if (plan.dueDay != settings.nextSuggestionDay) settings.nextSuggestionDay = plan.dueDay
         if (!plan.show) return

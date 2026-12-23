@@ -49,7 +49,7 @@ class SipApp : Application() {
         if (settings.nextSuggestionDay == null) settings.nextSuggestionDay = SuggestionRules.nextDay(today())
     }
 
-    /** Invites the person to rethink their limits, in different words from last time. */
+    /** Invites the person to rethink a combination, in different words from last time. */
     fun showSuggestion() {
         val text = NotificationLines.suggestion(settings.lastSuggestionLine)
         settings.lastSuggestionLine = text.line

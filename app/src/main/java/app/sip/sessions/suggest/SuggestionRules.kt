@@ -6,7 +6,7 @@ import kotlin.random.Random
 /** Whether to [show] a suggestion now, and the day the next one is due from here on. */
 data class SuggestionPlan(val dueDay: Long, val show: Boolean)
 
-/** When Sip suggests rethinking the limits, with no Android code. */
+/** When Sip suggests rethinking a combination, with no Android code. */
 object SuggestionRules {
 
     private const val MIN_GAP_DAYS = 3

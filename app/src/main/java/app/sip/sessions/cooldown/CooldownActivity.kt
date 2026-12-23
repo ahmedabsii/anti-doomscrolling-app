@@ -72,8 +72,8 @@ class CooldownActivity : ComponentActivity() {
     private lateinit var sound: CooldownSound
     private var screen by mutableStateOf<CoverScreen?>(null)
 
-    /** The group and app of an attempt this cover is about to meet, until it's in front and the attempt counts. */
-    private var attempt: Pair<Long, String>? = null
+    /** The attempt this cover is about to meet, until it's in front and the attempt counts. */
+    private var attempt: Attempt? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -115,7 +115,7 @@ class CooldownActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         LiveSession.coverInFront = true
-        attempt?.let { (groupId, app) -> sip.store.addAttempt(sip.today(), groupId, app) }
+        attempt?.let { sip.store.addAttempt(sip.today(), it.groupId, it.packageName) }
         attempt = null
     }
 
@@ -147,9 +147,9 @@ class CooldownActivity : ComponentActivity() {
         }
     }
 
-    private fun attemptFrom(intent: Intent): Pair<Long, String>? {
+    private fun attemptFrom(intent: Intent): Attempt? {
         if (!intent.getBooleanExtra(EXTRA_ATTEMPT, false)) return null
-        return intent.getStringExtra(EXTRA_APP)?.let { intent.getLongExtra(EXTRA_GROUP, 0) to it }
+        return intent.getStringExtra(EXTRA_APP)?.let { Attempt(intent.getLongExtra(EXTRA_GROUP, 0), it) }
     }
 
     /** Closing the cover uncovers the app, which the watcher now leaves open for two minutes. */
@@ -203,6 +203,8 @@ class CooldownActivity : ComponentActivity() {
             .putExtra(EXTRA_ATTEMPT, attempt)
     }
 }
+
+private data class Attempt(val groupId: Long, val packageName: String)
 
 private sealed interface CoverScreen {
     val groupId: Long
