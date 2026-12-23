@@ -396,6 +396,18 @@ class SipSettings(context: Context) {
         get() = prefs.getString("last_ready_line", null)
         set(value) = prefs.edit { putString("last_ready_line", value) }
 
+    /** The title of the last suggestion, so the next one says something else. */
+    var lastSuggestionLine: String?
+        get() = prefs.getString("last_suggestion_line", null)
+        set(value) = prefs.edit { putString("last_suggestion_line", value) }
+
+    /** The day the next suggestion is due, or null until setup finishes and the first gap is drawn. */
+    var nextSuggestionDay: Long?
+        get() = if (prefs.contains("next_suggestion_day")) prefs.getLong("next_suggestion_day", 0) else null
+        set(value) = prefs.edit {
+            if (value == null) remove("next_suggestion_day") else putLong("next_suggestion_day", value)
+        }
+
     /** The last day an emergency token was spent, on the stable clock. */
     var emergencyTokenDay: Long
         get() = prefs.getLong("emergency_token_day", Long.MIN_VALUE)

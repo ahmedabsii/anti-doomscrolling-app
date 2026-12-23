@@ -138,7 +138,7 @@ fun SipRoot(celebrate: Boolean) {
         }
         is Route.Permission -> {
             val leave = {
-                settings.onboarded = true
+                app.finishSetup()
                 route = Route.Main(current.from ?: Tab.GROUPS)
             }
             BackHandler(onBack = leave)
@@ -149,7 +149,7 @@ fun SipRoot(celebrate: Boolean) {
             )
         }
         Route.KeepRunning -> KeepRunningScreen {
-            settings.onboarded = true
+            app.finishSetup()
             // Someone new goes straight to making a first group, with the suggested times already set.
             route = if (app.store.groups().isEmpty()) Route.Editor(null) else Route.Main()
         }

@@ -96,10 +96,10 @@ index 5e05fd5..64cc7e1 100644
  import app.sip.sessions.data.SipStore
 +import app.sip.sessions.focus.FocusNotifications
 +import app.sip.sessions.focus.FocusTimer
+ import app.sip.sessions.notify.NotificationLines
  import app.sip.sessions.progress.ProgressRules
  import app.sip.sessions.session.GroupState
- import app.sip.sessions.session.StableClock
-@@ -27,12 +29,18 @@ class SipApp : Application() {
+@@ -29,12 +31,18 @@ class SipApp : Application() {
      lateinit var apps: InstalledApps
          private set
  
@@ -115,9 +115,9 @@ index 5e05fd5..64cc7e1 100644
 +        FocusNotifications.createChannels(this)
 +        // A stopwatch left running when Sip was closed carries on, with its notification.
 +        if (settings.focusRunning != null) focus.resume()
+         // Someone already set up when suggestions arrived starts their first gap now.
+         if (settings.onboarded) startSuggestions()
      }
- 
-     override fun onTrimMemory(level: Int) {
 diff --git b/app/src/main/java/app/sip/sessions/cooldown/CooldownActivity.kt a/app/src/main/java/app/sip/sessions/cooldown/CooldownActivity.kt
 index 3dafacc..f1c7550 100644
 --- b/app/src/main/java/app/sip/sessions/cooldown/CooldownActivity.kt
@@ -644,8 +644,8 @@ diff --git b/app/src/main/java/app/sip/sessions/watcher/SessionNotifications.kt 
 index 168b6f7..d4f1b84 100644
 --- b/app/src/main/java/app/sip/sessions/watcher/SessionNotifications.kt
 +++ a/app/src/main/java/app/sip/sessions/watcher/SessionNotifications.kt
-@@ -29,11 +29,7 @@ object SessionNotifications {
-     private const val CHANNEL_WINS = "calm_days"
+@@ -30,11 +30,7 @@ object SessionNotifications {
+     private const val CHANNEL_SUGGESTIONS = "suggestions"
      // Made by earlier versions. Some held their sound by a resource number, which moves when sounds are added,
      // so they could play the wrong chime.
 -    private val OLD_CHANNELS = listOf(
@@ -655,5 +655,5 @@ index 168b6f7..d4f1b84 100644
 -    )
 +    private val OLD_CHANNELS = listOf("sessions", "wins_quiet", "wins", "session_warning", "session_ready")
      private const val WIN_ID = 1
- 
-     private const val WARNING_LIFETIME_MS = 2 * 60_000L
+     // 2 to 4 belong to Focus's notifications.
+     private const val SUGGESTION_ID = 5

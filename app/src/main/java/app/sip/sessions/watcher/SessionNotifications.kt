@@ -27,6 +27,7 @@ object SessionNotifications {
     private const val CHANNEL_WARNING = "time_running_out"
     private const val CHANNEL_READY = "cooldown_over"
     private const val CHANNEL_WINS = "calm_days"
+    private const val CHANNEL_SUGGESTIONS = "suggestions"
     // Made by earlier versions. Some held their sound by a resource number, which moves when sounds are added,
     // so they could play the wrong chime.
     private val OLD_CHANNELS = listOf(
@@ -35,6 +36,8 @@ object SessionNotifications {
         "focus_goal", "focus_running", "daily_goal",
     )
     private const val WIN_ID = 1
+    // 2 to 4 belong to Focus's notifications.
+    private const val SUGGESTION_ID = 5
 
     private const val WARNING_LIFETIME_MS = 2 * 60_000L
     private const val READY_LIFETIME_MS = 60 * 60_000L
@@ -54,6 +57,10 @@ object SessionNotifications {
                 NotificationChannel(CHANNEL_WINS, "Wins", NotificationManager.IMPORTANCE_DEFAULT).apply {
                     setSound(sound(context, R.raw.chime_win), attributes)
                 },
+                NotificationChannel(CHANNEL_SUGGESTIONS, "Suggestions", NotificationManager.IMPORTANCE_DEFAULT).apply {
+                    description = "An invitation to rethink your limits every few days, with two rising bowls."
+                    setSound(sound(context, R.raw.chime_ready), attributes)
+                },
             ),
         )
         OLD_CHANNELS.forEach(manager::deleteNotificationChannel)
@@ -71,17 +78,20 @@ object SessionNotifications {
     fun clear(context: Context, groupId: Long) = NotificationManagerCompat.from(context).cancel(idFor(groupId))
 
     fun win(context: Context, title: String, text: String) {
-        val open = Intent(context, MainActivity::class.java)
-            .putExtra(MainActivity.EXTRA_CELEBRATE, true)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
-        val tap = PendingIntent.getActivity(
-            context,
-            WIN_ID,
-            open,
-            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
-        )
+        val tap = openOnTap(context, WIN_ID) { putExtra(MainActivity.EXTRA_CELEBRATE, true) }
         post(context, WIN_ID, CHANNEL_WINS, NotificationText(title, text, text), lifetimeMs = null, tap = tap)
     }
+
+    /** Stays until it's tapped, which opens Sip's home screen, or swiped away. A newer one takes its place and chimes again. */
+    fun suggestion(context: Context, text: NotificationText) = post(
+        context,
+        SUGGESTION_ID,
+        CHANNEL_SUGGESTIONS,
+        text,
+        lifetimeMs = null,
+        tap = openOnTap(context, SUGGESTION_ID),
+        alertOnce = false,
+    )
 
     private val attributes = AudioAttributes.Builder()
         .setUsage(AudioAttributes.USAGE_NOTIFICATION)
@@ -96,6 +106,16 @@ object SessionNotifications {
         Uri.parse("${ContentResolver.SCHEME_ANDROID_RESOURCE}://${context.packageName}/raw/${context.resources.getResourceEntryName(raw)}")
 
     private fun idFor(groupId: Long) = 1000 + groupId.toInt()
+
+    /** Tapping clears the notification and opens Sip, on the home screen unless [extras] say otherwise. */
+    private fun openOnTap(context: Context, id: Int, extras: Intent.() -> Unit = {}): PendingIntent = PendingIntent.getActivity(
+        context,
+        id,
+        Intent(context, MainActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+            .apply(extras),
+        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+    )
 
     /** Tapping only clears the notification. It never opens Sip, or anything else. */
     private fun dismissOnTap(context: Context, id: Int): PendingIntent = PendingIntent.getBroadcast(
@@ -112,6 +132,7 @@ object SessionNotifications {
         text: NotificationText,
         lifetimeMs: Long?,
         tap: PendingIntent = dismissOnTap(context, id),
+        alertOnce: Boolean = true,
     ) {
         val allowed = ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS)
         if (allowed != PackageManager.PERMISSION_GRANTED) return
@@ -123,7 +144,7 @@ object SessionNotifications {
             .setStyle(NotificationCompat.BigTextStyle().bigText(text.text))
             .setCategory(NotificationCompat.CATEGORY_REMINDER)
             .setAutoCancel(true)
-            .setOnlyAlertOnce(true)
+            .setOnlyAlertOnce(alertOnce)
             .setContentIntent(tap)
             .apply { if (lifetimeMs != null) setTimeoutAfter(lifetimeMs) }
             .build()

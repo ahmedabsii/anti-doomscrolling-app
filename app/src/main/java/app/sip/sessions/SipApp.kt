@@ -9,9 +9,11 @@ import android.text.TextUtils
 import app.sip.sessions.data.InstalledApps
 import app.sip.sessions.data.SipSettings
 import app.sip.sessions.data.SipStore
+import app.sip.sessions.notify.NotificationLines
 import app.sip.sessions.progress.ProgressRules
 import app.sip.sessions.session.GroupState
 import app.sip.sessions.session.StableClock
+import app.sip.sessions.suggest.SuggestionRules
 import app.sip.sessions.ui.releaseSeaArt
 import app.sip.sessions.watcher.AppWatcherService
 import app.sip.sessions.watcher.SessionNotifications
@@ -33,6 +35,25 @@ class SipApp : Application() {
         settings = SipSettings(this)
         apps = InstalledApps(this)
         SessionNotifications.createChannels(this)
+        // Someone already set up when suggestions arrived starts their first gap now.
+        if (settings.onboarded) startSuggestions()
+    }
+
+    /** Setup is over, or was skipped. The first suggestion comes a few days from now. */
+    fun finishSetup() {
+        settings.onboarded = true
+        startSuggestions()
+    }
+
+    private fun startSuggestions() {
+        if (settings.nextSuggestionDay == null) settings.nextSuggestionDay = SuggestionRules.nextDay(today())
+    }
+
+    /** Invites the person to rethink their limits, in different words from last time. */
+    fun showSuggestion() {
+        val text = NotificationLines.suggestion(settings.lastSuggestionLine)
+        settings.lastSuggestionLine = text.line
+        SessionNotifications.suggestion(this, text)
     }
 
     override fun onTrimMemory(level: Int) {

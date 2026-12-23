@@ -48,6 +48,33 @@ class NotificationLinesTest {
     }
 
     @Test
+    fun `every suggestion appears, each title with its own words`() {
+        val all = (0 until 200).map { NotificationLines.suggestion(previousLine = null, Random(it)) }
+
+        assertEquals(
+            setOf(
+                "How are your limits feeling?" to "Big goals this week? Try shorter sessions. Need a little rest? " +
+                    "Add a few minutes, and keep the progress you've made.",
+                "Busy days ahead?" to "Go strict, even 5 minutes a session. If you need to breathe, loosen it a " +
+                    "little, but hold on to how far you've come.",
+                "Are your sessions still the right size?" to "Ready to work harder? Make them smaller. " +
+                    "Taking it easy? Add a few minutes, not your old habits.",
+            ),
+            all.map { it.title to it.text }.toSet(),
+        )
+    }
+
+    @Test
+    fun `the same suggestion never comes twice in a row`() {
+        var previous: NotificationText? = null
+        repeat(200) { seed ->
+            val text = NotificationLines.suggestion(previous?.line, Random(seed))
+            assertNotEquals(previous?.title, text.title)
+            previous = text
+        }
+    }
+
+    @Test
     fun `lengths read the way a person says them`() {
         assertEquals("1 minute", NotificationLines.duration(60_000))
         assertEquals("1 minute", NotificationLines.duration(10_000))

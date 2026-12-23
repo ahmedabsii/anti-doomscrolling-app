@@ -62,6 +62,16 @@ class DebugSeedReceiver : BroadcastReceiver() {
                 app.settings.lastReviewDay = Long.MIN_VALUE
                 Log.i(TAG, "history=${minutes.size}")
             }
+            // Shows a suggestion now, whatever the time or schedule.
+            "suggest" -> {
+                app.showSuggestion()
+                Log.i(TAG, "suggest")
+            }
+            // Makes a suggestion due today, so the watcher shows it at the next moment its rules allow.
+            "suggest-due" -> {
+                app.settings.nextSuggestionDay = today
+                Log.i(TAG, "suggest-due")
+            }
         }
     }
 

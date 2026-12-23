@@ -32,6 +32,7 @@ import app.sip.sessions.progress.ProgressRules
 import app.sip.sessions.session.SessionAction
 import app.sip.sessions.session.SessionEngine
 import app.sip.sessions.sip
+import app.sip.sessions.suggest.SuggestionRules
 import android.util.DisplayMetrics
 import android.view.WindowManager
 import androidx.compose.ui.unit.IntSize
@@ -45,6 +46,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
+import java.time.LocalTime
 import kotlin.math.roundToInt
 
 /** Reports which app is open to the session engine, and carries out what the engine decides. */
@@ -90,7 +92,7 @@ class AppWatcherService : AccessibilityService() {
                 // A day that ends while the phone is in use is looked back on at midnight. When it's locked, the
                 // next unlock does it, so a win never chimes in the night.
                 Intent.ACTION_TIME_TICK, Intent.ACTION_TIME_CHANGED, Intent.ACTION_TIMEZONE_CHANGED ->
-                    if (screenInUse && !isLocked()) reviewLastDay()
+                    if (screenInUse && !isLocked()) checkTheDay()
             }
         }
     }
@@ -122,7 +124,7 @@ class AppWatcherService : AccessibilityService() {
         scope.launch { app.store.groupRevision.drop(1).collect { reloadGroups() } }
         scope.launch { LiveSession.emergencyRequests.collect(::openForEmergency) }
         // The system can restart the watcher at night, so the look back waits until the phone is in use.
-        if (screenInUse) reviewLastDay()
+        if (screenInUse) checkTheDay()
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent) {
@@ -205,8 +207,11 @@ class AppWatcherService : AccessibilityService() {
 
     private fun step(event: (SessionEngine) -> List<SessionAction>) {
         val current = engine ?: return
-        handle(event(current))
+        val actions = event(current)
+        handle(actions)
         afterStep()
+        // A suggestion held back by this cooldown can come now.
+        if (actions.any { it is SessionAction.CooldownEnded }) suggestIfDue()
     }
 
     private fun handle(actions: List<SessionAction>) {
@@ -430,7 +435,13 @@ class AppWatcherService : AccessibilityService() {
 
     private fun phoneInUse() {
         setScreen(true)
+        checkTheDay()
+    }
+
+    /** What the watcher looks at when the phone comes into use, and each minute while it stays in use. */
+    private fun checkTheDay() {
         reviewLastDay()
+        suggestIfDue()
     }
 
     private fun isPowered() = getSystemService(PowerManager::class.java).isInteractive
@@ -468,6 +479,26 @@ class AppWatcherService : AccessibilityService() {
         val text = NotificationLines.ready(notificationName(group), group.cooldownMs, group.sessionMs, app.settings.lastReadyLine)
         app.settings.lastReadyLine = text.line
         SessionNotifications.cooldownFinished(this, groupId, text)
+    }
+
+    /** Shows a suggestion to rethink the limits once one is due and the moment is right. */
+    private fun suggestIfDue() {
+        val current = engine ?: return
+        val settings = app.settings
+        if (!settings.onboarded) return
+        val time = now()
+        val plan = SuggestionRules.plan(
+            dueDay = settings.nextSuggestionDay,
+            today = app.today(),
+            time = LocalTime.now(),
+            inUse = screenInUse && !isLocked(),
+            hasGroups = groups.isNotEmpty(),
+            coolingDown = groups.any { !current.canEdit(it.id, time) },
+        )
+        if (plan.dueDay != settings.nextSuggestionDay) settings.nextSuggestionDay = plan.dueDay
+        if (!plan.show) return
+        Log.i(TAG, "suggestion, next due=${plan.dueDay}")
+        app.showSuggestion()
     }
 
     /**
