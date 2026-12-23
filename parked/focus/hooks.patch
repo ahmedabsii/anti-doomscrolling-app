@@ -616,7 +616,7 @@ index bc2ba49..67a143a 100644
 +}
 +
  @Composable
- private fun DayBars(days: List<DayUse>, today: Long) {
+ private fun DayBars(days: List<DayUse>, today: Long, tallestBar: Dp = 140.dp) {
      // The chosen day, kept by date, so it simply isn't shown on another week's bars.
 @@ -941,7 +976,7 @@ private fun SettingsScreen(appSound: Boolean, onAppSound: (Boolean) -> Unit, onH
          }

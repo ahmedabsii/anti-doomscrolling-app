@@ -10,6 +10,7 @@ import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -35,6 +36,8 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -48,6 +51,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableStateSetOf
@@ -58,7 +62,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
@@ -67,15 +73,19 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.core.app.NotificationManagerCompat
@@ -105,6 +115,9 @@ import kotlinx.coroutines.withContext
 private const val MINUTE_MS = 60_000L
 private const val MORNING_SEA_SHARE = 0.34f
 private const val FADE_OVER_SCROLL = 160f
+
+// The room a screen leaves at its foot for the tab bar floating over it.
+private val TAB_BAR_SPACE = 96.dp
 
 private sealed interface Route {
     /** The intro. On a [replay] from Settings it skips setup at the end. */
@@ -358,7 +371,7 @@ private fun TabbedScreen(sea: Sea, tab: Tab, tabs: (Tab) -> Unit, body: @Composa
     val scroll = rememberScrollState()
     PaperSea(sea) {
         Box(Modifier.fillMaxSize().systemBarsPadding()) {
-            Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(start = 16.dp, end = 16.dp, bottom = 96.dp)) {
+            Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(start = 16.dp, end = 16.dp, bottom = TAB_BAR_SPACE)) {
                 body(scroll)
             }
             SipTabBar(tab, tabs, Modifier.align(Alignment.BottomCenter).padding(start = 16.dp, end = 16.dp, bottom = 12.dp))
@@ -699,6 +712,8 @@ private fun ProgressScreen(onCelebrate: () -> Unit, tabs: (Tab) -> Unit) {
     val shownCounts = remember(revision, shownEnd) { store.countsByDay(shownEnd - 6, shownEnd) }
     val byApp = remember(revision, shownEnd) { store.usageByApp(shownEnd - 6, shownEnd) }
     val previousByApp = remember(revision, shownEnd) { store.usageByApp(shownEnd - 13, shownEnd - 7) }
+    // The app whose own days are open. It stays open from week to week.
+    var openApp by remember { mutableStateOf<String?>(null) }
     val streak = remember(revision, today) { ProgressRules.streak(store.winDays(), today - 1) }
     val weekMs = week.sum()
     val lastWeekMs = lastWeek.sum()
@@ -730,7 +745,11 @@ private fun ProgressScreen(onCelebrate: () -> Unit, tabs: (Tab) -> Unit) {
                 onBack = { weeksBack++ },
                 onForward = { weeksBack-- },
             )
-            DayBars(shown.mapIndexed { index, ms -> DayUse(shownEnd - 6 + index, ms, shownCounts[index].first, shownCounts[index].second) }, today)
+            val days = shown.mapIndexed { index, ms ->
+                val (sessions, cooldowns) = shownCounts[index]
+                DayUse(shownEnd - 6 + index, ms, "${plural(sessions, "session")} · ${plural(cooldowns, "cooldown")}")
+            }
+            DayBars(days, today)
         }
         Spacer(Modifier.height(14.dp))
         Row {
@@ -756,28 +775,63 @@ private fun ProgressScreen(onCelebrate: () -> Unit, tabs: (Tab) -> Unit) {
         if (byApp.isNotEmpty()) {
             Spacer(Modifier.height(12.dp))
             PaperCard(Modifier.fillMaxWidth()) {
-                byApp.entries.take(5).forEachIndexed { index, (packageName, ms) ->
-                    if (index > 0) Divider()
-                    Row(Modifier.fillMaxWidth().heightIn(min = 54.dp).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                        AppIcon(packageName, Modifier.size(38.dp).clip(RoundedCornerShape(12.dp)))
-                        Spacer(Modifier.width(12.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text(app.apps.label(packageName), color = SipColors.Text, style = SipType.Title)
-                            Text(hoursMinutes(ms), color = SipColors.Muted, style = SipType.Caption)
+                byApp.entries.forEachIndexed { index, (packageName, ms) ->
+                    // Known by its app, so an open one stays as it is when another week changes the order.
+                    key(packageName) {
+                        if (index > 0) Divider()
+                        val open = packageName == openApp
+                        Row(
+                            Modifier.fillMaxWidth()
+                                .clickable(onClickLabel = if (open) "hide each day" else "show each day") { openApp = if (open) null else packageName }
+                                .semantics { stateDescription = if (open) "Open" else "Closed" }
+                                .heightIn(min = 54.dp).padding(horizontal = 16.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            AppIcon(packageName, Modifier.size(38.dp).clip(RoundedCornerShape(12.dp)))
+                            Spacer(Modifier.width(12.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(app.apps.label(packageName), color = SipColors.Text, style = SipType.Title)
+                                Text(hoursMinutes(ms), color = SipColors.Muted, style = SipType.Caption)
+                            }
+                            val change = ProgressRules.percentLess(ms, previousByApp[packageName] ?: 0)
+                            if (previousByApp.containsKey(packageName)) {
+                                Text(
+                                    if (change >= 0) "$change% less" else "${-change}% more",
+                                    color = if (change >= 0) SipColors.Mist else SipColors.Sand,
+                                    style = SipType.Body,
+                                )
+                            }
+                            Spacer(Modifier.width(6.dp))
+                            // Points down, and up once open.
+                            SipIcon(Glyph.NEXT, SipColors.Muted, 18.dp, Modifier.rotate(if (open) -90f else 90f))
                         }
-                        val change = ProgressRules.percentLess(ms, previousByApp[packageName] ?: 0)
-                        if (previousByApp.containsKey(packageName)) {
-                            Text(
-                                if (change >= 0) "$change% less" else "${-change}% more",
-                                color = if (change >= 0) SipColors.Mist else SipColors.Sand,
-                                style = SipType.Body,
-                            )
+                        AnimatedVisibility(open) {
+                            val days = remember(revision, shownEnd, packageName) {
+                                store.appUsageByDay(shownEnd - 6, shownEnd, packageName).mapIndexed { day, used -> DayUse(shownEnd - 6 + day, used) }
+                            }
+                            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                                Column(Modifier.comesIntoView().padding(start = 16.dp, end = 16.dp, bottom = 14.dp)) {
+                                    DayBars(days, today, tallestBar = 84.dp)
+                                }
+                            }
                         }
                     }
                 }
             }
         }
     }
+}
+
+/** Scrolls what has just opened up above the tab bar, if it opened below it. */
+@Composable
+private fun Modifier.comesIntoView(): Modifier {
+    val requester = remember { BringIntoViewRequester() }
+    var size by remember { mutableStateOf(IntSize.Zero) }
+    val underTabs = with(LocalDensity.current) { TAB_BAR_SPACE.toPx() }
+    LaunchedEffect(size) {
+        if (size != IntSize.Zero) requester.bringIntoView(Rect(0f, 0f, size.width.toFloat(), size.height + underTabs))
+    }
+    return bringIntoViewRequester(requester).onSizeChanged { size = it }
 }
 
 /** The week the bars show, with arrows to older and newer weeks. */
@@ -815,8 +869,8 @@ private fun dateRange(from: Long, to: Long, today: Long): String {
     return "${start.format(DateTimeFormatter.ofPattern(startPattern, Locale.ENGLISH))} – ${end.format(DateTimeFormatter.ofPattern(endPattern, Locale.ENGLISH))}"
 }
 
-/** One day under a bar: its time in the groups, and how many sessions and cooldowns it had. */
-private data class DayUse(val day: Long, val ms: Long, val sessions: Int, val cooldowns: Int)
+/** One day under a bar: its time, and [more] about it where there is more to say. */
+private data class DayUse(val day: Long, val ms: Long, val more: String? = null)
 
 private val BAR_SHAPE = RoundedCornerShape(11.dp)
 
@@ -828,7 +882,7 @@ private val DETAILS_LANE = 84.dp
  * from day to day. A tap shows or hides one day's details.
  */
 @Composable
-private fun DayBars(days: List<DayUse>, today: Long) {
+private fun DayBars(days: List<DayUse>, today: Long, tallestBar: Dp = 140.dp) {
     // The chosen day, kept by date, so it simply isn't shown on another week's bars.
     var pickedDay by remember { mutableStateOf<Long?>(null) }
     val picked = days.indexOfFirst { it.day == pickedDay }.takeIf { it >= 0 }
@@ -846,7 +900,7 @@ private fun DayBars(days: List<DayUse>, today: Long) {
     }
     Box(
         // The touch handlers restart with each new week, so they always read the bars on screen.
-        Modifier.fillMaxWidth().height(170.dp)
+        Modifier.fillMaxWidth().height(tallestBar + 30.dp)
             .pointerInput(days) {
                 detectTapGestures { offset ->
                     val day = dayAt(offset.x, size.width)
@@ -878,7 +932,7 @@ private fun DayBars(days: List<DayUse>, today: Long) {
                         else -> SipColors.Sea
                     }
                     Box(
-                        Modifier.width(30.dp).height((use.ms.toFloat() / tallest * 140).dp.coerceAtLeast(6.dp))
+                        Modifier.width(30.dp).height((tallestBar * (use.ms.toFloat() / tallest)).coerceAtLeast(6.dp))
                             .alpha(if (picked == null || index == picked) 1f else 0.5f)
                             .shadow(3.dp, BAR_SHAPE)
                             .background(color, BAR_SHAPE),
@@ -904,7 +958,7 @@ private fun DayDetails(use: DayUse, today: Long, modifier: Modifier) {
     ) {
         Text(dayName(use.day, today), color = SipColors.Muted, style = SipType.Caption)
         Text(hoursMinutes(use.ms), color = SipColors.Text, style = SipType.Value)
-        Text("${plural(use.sessions, "session")} · ${plural(use.cooldowns, "cooldown")}", color = SipColors.Muted, style = SipType.Caption)
+        if (use.more != null) Text(use.more, color = SipColors.Muted, style = SipType.Caption)
     }
 }
 

@@ -312,6 +312,16 @@ class SipStore(context: Context) : SQLiteOpenHelper(context, "sip.db", null, 7) 
         return (fromDay..toDay).map { totals[it] ?: 0L }
     }
 
+    /** One app's milliseconds on each day in the range, with zero for days with no use. */
+    fun appUsageByDay(fromDay: Long, toDay: Long, packageName: String): List<Long> {
+        val totals = mutableMapOf<Long, Long>()
+        readableDatabase.rawQuery(
+            "SELECT day, SUM(ms) FROM daily_usage WHERE package = ? AND day BETWEEN ? AND ? GROUP BY day",
+            arrayOf(packageName, fromDay.toString(), toDay.toString()),
+        ).useRows { totals[it.getLong(0)] = it.getLong(1) }
+        return (fromDay..toDay).map { totals[it] ?: 0L }
+    }
+
     fun usageByApp(fromDay: Long, toDay: Long): Map<String, Long> {
         val totals = linkedMapOf<String, Long>()
         readableDatabase.rawQuery(
