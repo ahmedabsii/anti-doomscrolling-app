@@ -199,7 +199,7 @@ class SessionEngineTest {
 
         val actions = engine.onForeground(MUSIC, now = 15 * MIN)
 
-        assertEquals(listOf(ShowBlocked(SOCIAL, MUSIC, endsAt = 40 * MIN)), actions)
+        assertEquals(listOf(ShowBlocked(SOCIAL, MUSIC, endsAt = 40 * MIN, attempt = true)), actions)
     }
 
     @Test
@@ -281,7 +281,7 @@ class SessionEngineTest {
         val onFeed = engine.onForeground(INSTAGRAM, now = 13 * MIN)
 
         assertEquals(emptyList<SessionAction>(), inChat)
-        assertEquals(listOf(ShowBlocked(SOCIAL, INSTAGRAM, endsAt = 40 * MIN)), onFeed)
+        assertEquals(listOf(ShowBlocked(SOCIAL, INSTAGRAM, endsAt = 40 * MIN, attempt = true)), onFeed)
     }
 
     @Test
@@ -406,7 +406,7 @@ class SessionEngineTest {
         val leftChats = engine.onForeground(INSTAGRAM, exempt = false, now = 13 * MIN)
 
         assertEquals(emptyList<SessionAction>(), inChats)
-        assertEquals(listOf(ShowBlocked(SOCIAL, INSTAGRAM, 40 * MIN)), leftChats)
+        assertEquals(listOf(ShowBlocked(SOCIAL, INSTAGRAM, 40 * MIN, attempt = true)), leftChats)
     }
 
     @Test
@@ -433,5 +433,131 @@ class SessionEngineTest {
         engine.onTimerDue(now = 31 * MIN)
 
         assertEquals(3 * MIN, used())
+    }
+
+    /** Runs the social session out in Instagram, then goes to Maps. The cooldown ends at 40 minutes. */
+    private fun coolSocialDown() {
+        engine.onForeground(INSTAGRAM, now = 0)
+        engine.onTimerDue(now = 10 * MIN)
+        engine.onForeground(MAPS, now = 11 * MIN)
+    }
+
+    /** For each cover the engine asked for, whether it was an attempt. */
+    private fun List<SessionAction>.attempts() = filterIsInstance<ShowBlocked>().map(ShowBlocked::attempt)
+
+    @Test
+    fun `each opening of a cooling app is an attempt`() {
+        coolSocialDown()
+
+        val first = engine.onForeground(YOUTUBE, now = 12 * MIN)
+        engine.onForeground(MAPS, now = 13 * MIN)
+        val again = engine.onForeground(YOUTUBE, now = 14 * MIN)
+        val otherApp = engine.onForeground(MUSIC, now = 15 * MIN)
+
+        assertEquals(listOf(listOf(true), listOf(true), listOf(true)), listOf(first, again, otherApp).map { it.attempts() })
+    }
+
+    @Test
+    fun `leaving the chats for the feed during a cooldown is an attempt`() {
+        coolSocialDown()
+        engine.onForeground(INSTAGRAM, exempt = true, now = 12 * MIN)
+
+        val left = engine.onForeground(INSTAGRAM, exempt = false, now = 13 * MIN)
+
+        assertEquals(listOf(true), left.attempts())
+    }
+
+    @Test
+    fun `another look at an app already covered is not an attempt`() {
+        coolSocialDown()
+        engine.onForeground(INSTAGRAM, now = 12 * MIN)
+
+        val lookedAgain = engine.onForeground(INSTAGRAM, now = 13 * MIN)
+
+        assertEquals(listOf(false), lookedAgain.attempts())
+    }
+
+    @Test
+    fun `the cover that ends a session is not an attempt, even when the time ran out as an app opened`() {
+        engine.onForeground(INSTAGRAM, now = 0)
+
+        val switched = engine.onForeground(YOUTUBE, now = 10 * MIN)
+        val redrawn = engine.onForeground(YOUTUBE, now = 10 * MIN + 100)
+
+        assertTrue(switched.any { it is StartCooldown })
+        assertEquals(emptyList<Boolean>(), switched.attempts())
+        assertEquals(listOf(false), redrawn.attempts())
+    }
+
+    @Test
+    fun `the cover coming back when an emergency runs out is not an attempt`() {
+        coolSocialDown()
+        engine.onForeground(INSTAGRAM, now = 12 * MIN)
+        engine.onEmergency(SOCIAL, now = 13 * MIN)
+        engine.onForeground(YOUTUBE, now = 14 * MIN)
+
+        val covered = engine.onTimerDue(now = 13 * MIN + EMERGENCY_MS)
+
+        assertEquals(listOf(false), covered.attempts())
+    }
+
+    @Test
+    fun `unlocking the phone with a cooling app already open is not an attempt`() {
+        coolSocialDown()
+        engine.onForeground(YOUTUBE, now = 12 * MIN)
+        engine.onScreen(on = false, now = 13 * MIN)
+
+        val unlocked = engine.onScreen(on = true, now = 14 * MIN)
+
+        assertEquals(listOf(false), unlocked.attempts())
+    }
+
+    @Test
+    fun `a cooling app opened from the lock screen is one attempt, met on unlocking`() {
+        coolSocialDown()
+        engine.onScreen(on = false, now = 12 * MIN)
+
+        val whileLocked = engine.onForeground(YOUTUBE, now = 13 * MIN)
+        val unlocked = engine.onScreen(on = true, now = 13 * MIN + 500)
+        val secondUnlock = engine.onScreen(on = true, now = 13 * MIN + 600)
+
+        assertEquals(emptyList<Boolean>(), whileLocked.attempts())
+        assertEquals(listOf(true), unlocked.attempts())
+        assertEquals(listOf(false), secondUnlock.attempts())
+    }
+
+    @Test
+    fun `ending a call with a cooling app already open is not an attempt`() {
+        coolSocialDown()
+        engine.onCall(active = true, now = 12 * MIN)
+        engine.onForeground(YOUTUBE, now = 13 * MIN)
+
+        val callEnded = engine.onCall(active = false, now = 14 * MIN)
+
+        assertEquals(listOf(false), callEnded.attempts())
+    }
+
+    @Test
+    fun `a cooling app already open when the watcher starts is not an attempt, but opening it again is`() {
+        coolSocialDown()
+        val restarted = SessionEngine(listOf(social, news), engine.states())
+
+        val alreadyOpen = restarted.onForeground(null, now = 12 * MIN) + restarted.onForeground(YOUTUBE, now = 12 * MIN)
+        restarted.onForeground(MAPS, now = 13 * MIN)
+        val openedAgain = restarted.onForeground(YOUTUBE, now = 14 * MIN)
+
+        assertEquals(listOf(false), alreadyOpen.attempts())
+        assertEquals(listOf(true), openedAgain.attempts())
+    }
+
+    @Test
+    fun `leaving chats that were open when the watcher started is an attempt`() {
+        coolSocialDown()
+        val restarted = SessionEngine(listOf(social, news), engine.states())
+        restarted.onForeground(INSTAGRAM, exempt = true, now = 12 * MIN)
+
+        val left = restarted.onForeground(INSTAGRAM, now = 13 * MIN)
+
+        assertEquals(listOf(true), left.attempts())
     }
 }

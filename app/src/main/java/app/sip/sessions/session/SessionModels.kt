@@ -28,10 +28,13 @@ sealed interface SessionAction {
         val endsAt: Long,
         val showSoothing: Boolean,
     ) : SessionAction
+
+    /** [attempt] is true when someone has just reached for the app, rather than having it open already. */
     data class ShowBlocked(
         val groupId: Long,
         val packageName: String,
         val endsAt: Long,
+        val attempt: Boolean = false,
     ) : SessionAction
     data class CooldownEnded(val groupId: Long) : SessionAction
     data class RecordUsage(

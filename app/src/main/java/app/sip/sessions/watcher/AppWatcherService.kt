@@ -73,6 +73,9 @@ class AppWatcherService : AccessibilityService() {
     private var lookedAwayOnce = false
     private var arrivedInInstagram = false
     private var sentToChatsAt = 0L
+
+    /** An attempt that was sent to Instagram's chats instead of the cover. It counts only if the chats never open. */
+    private var attemptSentToChats = false
     private val instagramCheck = Runnable { checkInstagram() }
     private val countdown by lazy { CountdownOverlay(this) }
     private val countdownCheck = Runnable { watchFinalSeconds() }
@@ -151,6 +154,7 @@ class AppWatcherService : AccessibilityService() {
         Log.i(TAG, "foreground=$packageName")
         handler.removeCallbacks(instagramCheck)
         chatsShown = null
+        attemptSentToChats = false
         if (keepsChatsFree(packageName)) {
             // Decided once Instagram has drawn its screen, so a chat opened from a notification stays free.
             arrivedInInstagram = true
@@ -316,15 +320,21 @@ class AppWatcherService : AccessibilityService() {
 
     private fun showBlocked(action: SessionAction.ShowBlocked) {
         val chatsOpen = keepsChatsFree(action.packageName)
+        // An app that redraws behind its cover brings no new cover, so it adds no attempt.
+        val attempt = (action.attempt && !LiveSession.coverInFront) || attemptSentToChats
+        attemptSentToChats = false
         // Opening Instagram during a cooldown goes straight to the chats. Leaving them later shows the cover.
         val justSent = SystemClock.elapsedRealtime() - sentToChatsAt < SEND_TO_CHATS_GRACE_MS
         if (chatsOpen && arrivedInInstagram && !justSent && openInstagramChats()) {
             sentToChatsAt = SystemClock.elapsedRealtime()
+            attemptSentToChats = attempt
             // Checked again on the next look, so a link Instagram ignores still ends at the cover.
             chatsShown = null
             return
         }
-        startActivity(CooldownActivity.blocked(this, action.groupId, action.packageName, action.endsAt, chatsOpen))
+        startActivity(
+            CooldownActivity.blocked(this, action.groupId, action.packageName, action.endsAt, chatsOpen, attempt),
+        )
     }
 
     private fun openInstagramChats(): Boolean = runCatching {
@@ -357,6 +367,7 @@ class AppWatcherService : AccessibilityService() {
             lookedAwayOnce = firstLookAway
             if (inChats != chatsShown && !waitingForChats && !firstLookAway) {
                 chatsShown = inChats
+                if (inChats) attemptSentToChats = false
                 Log.i(TAG, "instagram chats=$inChats")
                 step { it.onForeground(InstagramScreens.PACKAGE, exempt = inChats, now = now()) }
             }
@@ -428,6 +439,7 @@ class AppWatcherService : AccessibilityService() {
 
     private fun setScreen(inUse: Boolean) {
         screenInUse = inUse
+        if (!inUse) attemptSentToChats = false
         step { it.onScreen(inUse, now()) }
         handler.removeCallbacks(instagramCheck)
         if (inUse && keepsChatsFree(foreground)) handler.post(instagramCheck)

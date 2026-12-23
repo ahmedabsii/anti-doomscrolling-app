@@ -39,7 +39,7 @@ data class Group(
 }
 
 /** Everything Sip remembers. It stays on the phone, and the app has no internet permission. */
-class SipStore(context: Context) : SQLiteOpenHelper(context, "sip.db", null, 6) {
+class SipStore(context: Context) : SQLiteOpenHelper(context, "sip.db", null, 7) {
 
     private val _revision = MutableStateFlow(0L)
     private val _groupRevision = MutableStateFlow(0L)
@@ -73,6 +73,7 @@ class SipStore(context: Context) : SQLiteOpenHelper(context, "sip.db", null, 6) 
         db.execSQL("CREATE TABLE wins(day INTEGER NOT NULL, group_id INTEGER NOT NULL, PRIMARY KEY(day, group_id))")
         createFocusSessions(db)
         createCombinations(db)
+        createAttempts(db)
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
@@ -85,6 +86,7 @@ class SipStore(context: Context) : SQLiteOpenHelper(context, "sip.db", null, 6) 
             createCombinations(db)
             startCombinations(db)
         }
+        if (oldVersion < 7) createAttempts(db)
     }
 
     /** The session and cooldown lengths each group has had, and since when. Usage only makes sense next to them. */
@@ -98,6 +100,12 @@ class SipStore(context: Context) : SQLiteOpenHelper(context, "sip.db", null, 6) 
         """INSERT INTO combinations(group_id, since, session_ms, cooldown_ms)
            SELECT id, ?, session_ms, cooldown_ms FROM app_groups""",
         arrayOf<Any>(System.currentTimeMillis()),
+    )
+
+    /** How many times each day someone reached for an app and met the cover. Kept for the record, and not shown. */
+    private fun createAttempts(db: SQLiteDatabase) = db.execSQL(
+        """CREATE TABLE daily_attempts(day INTEGER NOT NULL, group_id INTEGER NOT NULL,
+           package TEXT NOT NULL, attempts INTEGER NOT NULL, PRIMARY KEY(day, group_id, package))""",
     )
 
     /** Records a group's lengths, unless they're the ones it already had. */
@@ -259,6 +267,15 @@ class SipStore(context: Context) : SQLiteOpenHelper(context, "sip.db", null, 6) 
         changed()
     }
 
+    fun addAttempt(day: Long, groupId: Long, packageName: String) {
+        writableDatabase.execSQL(
+            """INSERT INTO daily_attempts(day, group_id, package, attempts) VALUES(?, ?, ?, 1)
+               ON CONFLICT(day, group_id, package) DO UPDATE SET attempts = attempts + 1""",
+            arrayOf<Any>(day, groupId, packageName),
+        )
+        changed()
+    }
+
     fun addWin(day: Long, groupId: Long) {
         writableDatabase.insertWithOnConflict(
             "wins",
@@ -329,6 +346,7 @@ class SipStore(context: Context) : SQLiteOpenHelper(context, "sip.db", null, 6) 
         db.transaction {
             db.delete("daily_usage", null, null)
             db.delete("daily_counts", null, null)
+            db.delete("daily_attempts", null, null)
             db.delete("wins", null, null)
             db.delete("focus_sessions", null, null)
             db.delete("combinations", null, null)

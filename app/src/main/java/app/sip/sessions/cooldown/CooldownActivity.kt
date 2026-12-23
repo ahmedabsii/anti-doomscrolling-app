@@ -72,11 +72,16 @@ class CooldownActivity : ComponentActivity() {
     private lateinit var sound: CooldownSound
     private var screen by mutableStateOf<CoverScreen?>(null)
 
+    /** The group and app of an attempt this cover is about to meet, until it's in front and the attempt counts. */
+    private var attempt: Pair<Long, String>? = null
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge(SystemBarStyle.dark(android.graphics.Color.TRANSPARENT))
         sound = CooldownSound(applicationContext)
         screen = coverFrom(intent)
+        // A cover rebuilt by the system has already counted its attempt.
+        if (savedInstanceState == null) attempt = attemptFrom(intent)
         setContent {
             SipTheme {
                 BackHandler { leave() }
@@ -94,6 +99,7 @@ class CooldownActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        attemptFrom(intent)?.let { attempt = it }
         // The kicked app can redraw just after the kick. The calm screen must stay up over it.
         if (screen is CoverScreen.Soothing && intent.hasExtra(EXTRA_APP)) return
         setIntent(intent)
@@ -104,6 +110,18 @@ class CooldownActivity : ComponentActivity() {
         super.onStart()
         // A locked screen plays nothing, but taking audio focus silences any app still playing.
         sound.start(screen?.sound ?: CooldownSoundChoice.SILENT)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        LiveSession.coverInFront = true
+        attempt?.let { (groupId, app) -> sip.store.addAttempt(sip.today(), groupId, app) }
+        attempt = null
+    }
+
+    override fun onPause() {
+        LiveSession.coverInFront = false
+        super.onPause()
     }
 
     override fun onStop() {
@@ -127,6 +145,11 @@ class CooldownActivity : ComponentActivity() {
         } else {
             CoverScreen.Blocked(groupId, blockedApp, sip.apps.label(blockedApp), endsAt, message, intent.getBooleanExtra(EXTRA_CHATS_OPEN, false), group?.sound ?: CooldownSoundChoice.RIVER)
         }
+    }
+
+    private fun attemptFrom(intent: Intent): Pair<Long, String>? {
+        if (!intent.getBooleanExtra(EXTRA_ATTEMPT, false)) return null
+        return intent.getStringExtra(EXTRA_APP)?.let { intent.getLongExtra(EXTRA_GROUP, 0) to it }
     }
 
     /** Closing the cover uncovers the app, which the watcher now leaves open for two minutes. */
@@ -157,6 +180,7 @@ class CooldownActivity : ComponentActivity() {
         private const val EXTRA_ENDS_AT = "ends_at"
         private const val EXTRA_APP = "app"
         private const val EXTRA_CHATS_OPEN = "chats_open"
+        private const val EXTRA_ATTEMPT = "attempt"
 
         fun soothing(context: Context, groupId: Long, endsAt: Long): Intent =
             Intent(context, CooldownActivity::class.java)
@@ -165,8 +189,18 @@ class CooldownActivity : ComponentActivity() {
                 .putExtra(EXTRA_GROUP, groupId)
                 .putExtra(EXTRA_ENDS_AT, endsAt)
 
-        fun blocked(context: Context, groupId: Long, app: String, endsAt: Long, chatsOpen: Boolean = false): Intent =
-            soothing(context, groupId, endsAt).putExtra(EXTRA_APP, app).putExtra(EXTRA_CHATS_OPEN, chatsOpen)
+        /** With [attempt], the cover counts an attempt once it's really on screen. */
+        fun blocked(
+            context: Context,
+            groupId: Long,
+            app: String,
+            endsAt: Long,
+            chatsOpen: Boolean = false,
+            attempt: Boolean = false,
+        ): Intent = soothing(context, groupId, endsAt)
+            .putExtra(EXTRA_APP, app)
+            .putExtra(EXTRA_CHATS_OPEN, chatsOpen)
+            .putExtra(EXTRA_ATTEMPT, attempt)
     }
 }
 

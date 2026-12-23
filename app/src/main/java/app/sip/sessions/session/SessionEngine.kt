@@ -20,6 +20,9 @@ class SessionEngine(
 
     private var foregroundPackage: String? = null
     private var foregroundExempt = false
+
+    /** An app was opened, or its free screen left, and the rules haven't met it yet. Kept while the phone is locked. */
+    private var justOpened = false
     private var screenOn = true
     private var inCall = false
     private var running: RunningUse? = null
@@ -31,6 +34,8 @@ class SessionEngine(
 
     fun onForeground(packageName: String?, exempt: Boolean = false, now: Long): List<SessionAction> =
         update(now) {
+            // The first app heard of after a start was already open, so nobody has just reached for it.
+            if (packageName != foregroundPackage || (foregroundExempt && !exempt)) justOpened = foregroundPackage != null
             foregroundPackage = packageName
             foregroundExempt = exempt
         }
@@ -84,6 +89,7 @@ class SessionEngine(
         warnNearTheEnd()
         val kicked = startDueCooldowns(now)
         applyForeground(now, coverBlocked && kicked.isEmpty(), reclosed)
+        if (screenOn) justOpened = false
     }
 
     private fun MutableList<SessionAction>.recordRunningUse(now: Long) {
@@ -157,7 +163,7 @@ class SessionEngine(
             if (state.emergencyEndsAt != null) return
             // When an emergency token runs out, the block comes back at once.
             if ((coverBlocked || rules.id in reclosed) && !inCall) {
-                add(SessionAction.ShowBlocked(rules.id, packageName, state.cooldownEndsAt))
+                add(SessionAction.ShowBlocked(rules.id, packageName, state.cooldownEndsAt, attempt = justOpened))
             }
             return
         }

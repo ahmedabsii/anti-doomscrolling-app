@@ -100,6 +100,9 @@ object LiveSession {
 
     /** Groups a cover screen asks the watcher to open with one of today's emergency tokens. */
     val emergencyRequests = MutableSharedFlow<Long>(extraBufferCapacity = 1)
+
+    /** Whether a cover screen is in front now. An app heard from behind it was redrawn, not opened. */
+    var coverInFront = false
 }
 
 val Context.sip: SipApp get() = applicationContext as SipApp

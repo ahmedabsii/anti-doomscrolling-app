@@ -38,7 +38,8 @@ class DebugSeedReceiver : BroadcastReceiver() {
                 val db = app.store.writableDatabase
                 val usage = db.delete("daily_usage", "group_id NOT IN ($kept)", null)
                 val counts = db.delete("daily_counts", "group_id NOT IN ($kept)", null)
-                Log.i(TAG, "forgot usage=$usage counts=$counts")
+                val attempts = db.delete("daily_attempts", "group_id NOT IN ($kept)", null)
+                Log.i(TAG, "forgot usage=$usage counts=$counts attempts=$attempts")
             }
             // Shows each cover screen's one-time hint again.
             "hints" -> {
