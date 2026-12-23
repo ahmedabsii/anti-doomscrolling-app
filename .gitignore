@@ -9,3 +9,6 @@ captures/
 .playwright-mcp/
 tools/sound/build/
 __pycache__/
+keystore.properties
+*.jks
+*.keystore

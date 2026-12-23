@@ -240,7 +240,7 @@ index 3f0990e..059e80c 100644
  import app.sip.sessions.session.GroupRules
  import app.sip.sessions.session.GroupState
 @@ -82,10 +85,7 @@ class SipStore(context: Context) : SQLiteOpenHelper(context, "sip.db", null, 5)
-         if (oldVersion < 5) createFocusSessions(db)
+         )
      }
  
 -    /**
@@ -547,7 +547,7 @@ index bc2ba49..67a143a 100644
              },
          )
 @@ -148,6 +150,7 @@ fun SipRoot(celebrate: Boolean) {
-                     onProgress = { route = Route.Main(Tab.PROGRESS) },
+                     onTurnOn = { route = Route.Permission(from = Tab.GROUPS) },
                      tabs = { selected -> route = Route.Main(selected) },
                  )
 +                Tab.FOCUS -> FocusScreen(tabs = { selected -> route = Route.Main(selected) })

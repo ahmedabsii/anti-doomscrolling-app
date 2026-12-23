@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Sip</string>
-    <string name="watcher_description">Lets Sip time your sessions and steadily and slowly help you get over your social media Addiction.</string>
+    <string name="watcher_description">Lets Sip see which app is open, so it can time your sessions, cover an app when its time is up, and close its floating window during a cooldown. In Instagram, it checks which screen is open so your chats can stay free. Sip never reads or saves your messages, and nothing leaves your phone.</string>
 </resources>

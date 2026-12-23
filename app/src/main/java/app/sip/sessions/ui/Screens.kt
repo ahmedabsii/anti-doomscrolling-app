@@ -109,7 +109,8 @@ private const val FADE_OVER_SCROLL = 160f
 private sealed interface Route {
     /** The intro. On a [replay] from Settings it skips setup at the end. */
     data class Intro(val replay: Boolean) : Route
-    data object Permission : Route
+    /** What Sip sees, and the choice to turn it on. [from] is the tab that asked, or null during setup. */
+    data class Permission(val from: Tab?) : Route
     data object KeepRunning : Route
     data class Main(val tab: Tab = Tab.GROUPS) : Route
     data class Editor(val groupId: Long?) : Route
@@ -133,9 +134,20 @@ fun SipRoot(celebrate: Boolean) {
     }
     when (val current = route) {
         is Route.Intro -> IntroScreen(current.replay) {
-            route = if (current.replay) Route.Main(Tab.SETTINGS) else Route.Permission
+            route = if (current.replay) Route.Main(Tab.SETTINGS) else Route.Permission(from = null)
         }
-        Route.Permission -> PermissionScreen { route = Route.KeepRunning }
+        is Route.Permission -> {
+            val leave = {
+                settings.onboarded = true
+                route = Route.Main(current.from ?: Tab.GROUPS)
+            }
+            BackHandler(onBack = leave)
+            PermissionScreen(
+                // Settings already lists what keeps Sip running. Everyone else sees that step next.
+                onDone = { route = if (current.from == Tab.SETTINGS) Route.Main(Tab.SETTINGS) else Route.KeepRunning },
+                onNotNow = leave,
+            )
+        }
         Route.KeepRunning -> KeepRunningScreen {
             settings.onboarded = true
             // Someone new goes straight to making a first group, with the suggested times already set.
@@ -146,6 +158,7 @@ fun SipRoot(celebrate: Boolean) {
                 Tab.GROUPS -> HomeScreen(
                     onOpenGroup = { route = Route.Editor(it) },
                     onProgress = { route = Route.Main(Tab.PROGRESS) },
+                    onTurnOn = { route = Route.Permission(from = Tab.GROUPS) },
                     tabs = { selected -> route = Route.Main(selected) },
                 )
                 Tab.PROGRESS -> ProgressScreen(
@@ -159,6 +172,7 @@ fun SipRoot(celebrate: Boolean) {
                         settings.appSound = it
                     },
                     onHowItWorks = { route = Route.Intro(replay = true) },
+                    onTurnOn = { route = Route.Permission(from = Tab.SETTINGS) },
                     tabs = { selected -> route = Route.Main(selected) },
                 )
             }
@@ -200,14 +214,17 @@ private fun Modifier.onSwipeUp(action: () -> Unit) = pointerInput(Unit) {
 }
 
 @Composable
-private fun PermissionScreen(onDone: () -> Unit) {
+private fun PermissionScreen(onDone: () -> Unit, onNotNow: () -> Unit) {
     val context = LocalContext.current
     val askNotifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         if (context.isWatcherEnabled()) onDone()
     }
     PaperSea(Sea.DUSK) {
-        Column(Modifier.fillMaxSize().systemBarsPadding().padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        Column(
+            Modifier.fillMaxSize().systemBarsPadding().verticalScroll(rememberScrollState()).padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
             Spacer(Modifier.height(40.dp))
             Text("One permission keeps your sessions honest", color = SipColors.Text, style = SipType.Headline)
             PaperCard(Modifier.fillMaxWidth()) {
@@ -216,13 +233,14 @@ private fun PermissionScreen(onDone: () -> Unit) {
                     Text(
                         "Sip uses Android's Accessibility service to see which app is open, so it can time sessions " +
                             "and cover an app when your time is up. For Instagram, it also checks which screen is " +
-                            "open so your chats can stay free.",
+                            "open so your chats can stay free. During a cooldown, it closes a resting app's " +
+                            "floating window.",
                         color = SipColors.Soft,
                         style = SipType.Body,
                     )
                     Text(
-                        "It never reads or saves your messages. Your data stays on this phone, and Sip has no " +
-                            "internet access.",
+                        "It never reads or saves your messages. Sip keeps how long you use the apps you choose. " +
+                            "That stays on this phone, and Sip has no internet access.",
                         color = SipColors.Soft,
                         style = SipType.Body,
                     )
@@ -235,6 +253,8 @@ private fun PermissionScreen(onDone: () -> Unit) {
                     }
                     context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
                 }
+                Divider()
+                SettingRow("Not now", "Sip opens, but can't time or cover apps until you turn it on.", onNotNow)
             }
         }
     }
@@ -347,7 +367,7 @@ private fun TabbedScreen(sea: Sea, tab: Tab, tabs: (Tab) -> Unit, body: @Composa
 }
 
 @Composable
-private fun HomeScreen(onOpenGroup: (Long?) -> Unit, onProgress: () -> Unit, tabs: (Tab) -> Unit) {
+private fun HomeScreen(onOpenGroup: (Long?) -> Unit, onProgress: () -> Unit, onTurnOn: () -> Unit, tabs: (Tab) -> Unit) {
     val apps = LocalContext.current.sip.apps
     LaunchedEffect(Unit) { withContext(Dispatchers.Default) { apps.load() } }
     val context = LocalContext.current
@@ -380,9 +400,7 @@ private fun HomeScreen(onOpenGroup: (Long?) -> Unit, onProgress: () -> Unit, tab
         }
         if (!watcherOn) {
             PaperCard(Modifier.fillMaxWidth().padding(top = 8.dp)) {
-                SettingRow("Sip is switched off", "Blocking won't work until you turn it back on.") {
-                    context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
-                }
+                SettingRow("Sip is switched off", "Blocking won't work until you turn it on.", onTurnOn)
             }
         }
         Spacer(Modifier.height(seaSpace))
@@ -910,7 +928,13 @@ private fun dayName(day: Long, today: Long): String = when (day) {
 private fun dayLetter(day: Long): String = LocalDate.ofEpochDay(day).dayOfWeek.getDisplayName(TextStyle.NARROW, Locale.ENGLISH)
 
 @Composable
-private fun SettingsScreen(appSound: Boolean, onAppSound: (Boolean) -> Unit, onHowItWorks: () -> Unit, tabs: (Tab) -> Unit) {
+private fun SettingsScreen(
+    appSound: Boolean,
+    onAppSound: (Boolean) -> Unit,
+    onHowItWorks: () -> Unit,
+    onTurnOn: () -> Unit,
+    tabs: (Tab) -> Unit,
+) {
     val context = LocalContext.current
     val app = context.sip
     // Read again whenever Sip comes back, since each one is changed in Android's own settings.
@@ -924,7 +948,10 @@ private fun SettingsScreen(appSound: Boolean, onAppSound: (Boolean) -> Unit, onH
         PaperCard(Modifier.fillMaxWidth()) {
             permissions.forEachIndexed { index, permission ->
                 if (index > 0) Divider()
-                PermissionRow(permission) { openSettings(context, permission.settings) }
+                PermissionRow(permission) {
+                    // Turning blocking on always starts with what Sip sees.
+                    if (index == 0 && permission.on == false) onTurnOn() else openSettings(context, permission.settings)
+                }
             }
         }
         Spacer(Modifier.height(20.dp))
@@ -956,7 +983,6 @@ private data class Permission(val title: String, val detail: String, val on: Boo
 private fun permissionsOf(context: Context): List<Permission> {
     val app = "package:${context.packageName}".toUri()
     val power = context.getSystemService(PowerManager::class.java)
-    val unrestricted = power.isIgnoringBatteryOptimizations(context.packageName)
     return listOf(
         Permission(
             "Blocking",
@@ -972,14 +998,9 @@ private fun permissionsOf(context: Context): List<Permission> {
         ),
         Permission(
             "Run in the background",
-            "Stops Android closing Sip to save battery.",
-            unrestricted,
-            // Android only asks while it's off. Once on, the battery list is where it can be changed.
-            if (unrestricted) {
-                Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
-            } else {
-                Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, app)
-            },
+            "Stops Android closing Sip to save battery. Find Sip in the list and choose not to optimize it.",
+            power.isIgnoringBatteryOptimizations(context.packageName),
+            Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS),
         ),
         Permission(
             "Show over other apps",

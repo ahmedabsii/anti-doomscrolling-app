@@ -39,7 +39,7 @@ data class Group(
 }
 
 /** Everything Sip remembers. It stays on the phone, and the app has no internet permission. */
-class SipStore(context: Context) : SQLiteOpenHelper(context, "sip.db", null, 5) {
+class SipStore(context: Context) : SQLiteOpenHelper(context, "sip.db", null, 6) {
 
     private val _revision = MutableStateFlow(0L)
     private val _groupRevision = MutableStateFlow(0L)
@@ -72,6 +72,7 @@ class SipStore(context: Context) : SQLiteOpenHelper(context, "sip.db", null, 5) 
         )
         db.execSQL("CREATE TABLE wins(day INTEGER NOT NULL, group_id INTEGER NOT NULL, PRIMARY KEY(day, group_id))")
         createFocusSessions(db)
+        createCombinations(db)
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
@@ -80,6 +81,42 @@ class SipStore(context: Context) : SQLiteOpenHelper(context, "sip.db", null, 5) 
         // Zen took over from the river as the default, so groups still on the river move to it once.
         if (oldVersion < 4) db.execSQL("UPDATE app_groups SET sound = 'ZEN' WHERE sound = 'RIVER'")
         if (oldVersion < 5) createFocusSessions(db)
+        if (oldVersion < 6) {
+            createCombinations(db)
+            startCombinations(db)
+        }
+    }
+
+    /** The session and cooldown lengths each group has had, and since when. Usage only makes sense next to them. */
+    private fun createCombinations(db: SQLiteDatabase) = db.execSQL(
+        """CREATE TABLE combinations(id INTEGER PRIMARY KEY AUTOINCREMENT, group_id INTEGER NOT NULL,
+           since INTEGER NOT NULL, session_ms INTEGER NOT NULL, cooldown_ms INTEGER NOT NULL)""",
+    )
+
+    /** Begins the record with the lengths every group has now. */
+    private fun startCombinations(db: SQLiteDatabase) = db.execSQL(
+        """INSERT INTO combinations(group_id, since, session_ms, cooldown_ms)
+           SELECT id, ?, session_ms, cooldown_ms FROM app_groups""",
+        arrayOf<Any>(System.currentTimeMillis()),
+    )
+
+    /** Records a group's lengths, unless they're the ones it already had. */
+    private fun recordCombination(db: SQLiteDatabase, groupId: Long, group: Group) {
+        val unchanged = db.rawQuery(
+            "SELECT session_ms, cooldown_ms FROM combinations WHERE group_id = ? ORDER BY id DESC LIMIT 1",
+            arrayOf(groupId.toString()),
+        ).use { it.moveToFirst() && it.getLong(0) == group.sessionMs && it.getLong(1) == group.cooldownMs }
+        if (unchanged) return
+        db.insertOrThrow(
+            "combinations",
+            null,
+            ContentValues().apply {
+                put("group_id", groupId)
+                put("since", System.currentTimeMillis())
+                put("session_ms", group.sessionMs)
+                put("cooldown_ms", group.cooldownMs)
+            },
+        )
     }
 
     /**
@@ -133,6 +170,7 @@ class SipStore(context: Context) : SQLiteOpenHelper(context, "sip.db", null, 5) 
             } else {
                 db.update("app_groups", row, "id = ?", arrayOf(id.toString()))
             }
+            recordCombination(db, id, group)
             db.delete("group_apps", "group_id = ?", arrayOf(id.toString()))
             group.packages.forEach { packageName ->
                 db.insertWithOnConflict(
@@ -293,6 +331,8 @@ class SipStore(context: Context) : SQLiteOpenHelper(context, "sip.db", null, 5) 
             db.delete("daily_counts", null, null)
             db.delete("wins", null, null)
             db.delete("focus_sessions", null, null)
+            db.delete("combinations", null, null)
+            startCombinations(db)
         }
         changed()
     }
