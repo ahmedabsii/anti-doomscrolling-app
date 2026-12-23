@@ -19,12 +19,12 @@
     </queries>
 
     <application
-        android:name=".EbbApp"
+        android:name=".SipApp"
         android:allowBackup="false"
         android:icon="@drawable/ic_launcher"
         android:label="@string/app_name"
         android:supportsRtl="true"
-        android:theme="@style/Theme.Ebb">
+        android:theme="@style/Theme.Sip">
 
         <activity
             android:name=".MainActivity"

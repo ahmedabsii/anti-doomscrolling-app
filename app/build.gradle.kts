@@ -4,11 +4,11 @@ plugins {
 }
 
 android {
-    namespace = "com.absi.ebb"
+    namespace = "app.sip.sessions"
     compileSdk = 37
 
     defaultConfig {
-        applicationId = "com.absi.ebb"
+        applicationId = "app.sip.sessions"
         minSdk = 29
         targetSdk = 37
         versionCode = 1
