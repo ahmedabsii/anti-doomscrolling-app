@@ -31,7 +31,7 @@ Upload it as an unlisted YouTube video.
 10. Pick the app, and tap "Continue". Tap the lit tick to save.
 11. On "Your session time shows here", tap anywhere. On "You're ready.", tap "Let's go".
 12. Leave Sip, open the app, and stay in it for a minute. A 1-minute session has no 2-minute warning. Show the 5-second countdown, then the rest screen.
-13. Wait 15 seconds, until "Swipe up to close" shows, then swipe up. After a minute the rest screen closes by itself.
+13. Wait 15 seconds, until "Swipe up to close" shows, then swipe up. Left alone, the rest screen closes by itself after a minute.
 14. Open the app again. Show that Sip blocks it, then swipe up to leave.
 
 **To show Instagram too,** use a test account with made-up chats, and pick Instagram as well in step 10. After step 14, open Instagram: Sip goes straight to the chats. Go to the feed, show the rest screen, and tap "Back to chats".
