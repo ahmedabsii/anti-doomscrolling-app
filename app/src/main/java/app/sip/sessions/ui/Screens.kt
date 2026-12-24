@@ -433,14 +433,16 @@ private fun HomeScreen(
             Modifier.onlyLitAt(tour),
         )
         Spacer(Modifier.height(12.dp))
-        PaperCard(Modifier.fillMaxWidth().tourTarget(tour, Spotlight.GROUP).onlyLitAt(tour, Spotlight.GROUP)) {
+        PaperCard(Modifier.fillMaxWidth().onlyLitAt(tour, Spotlight.GROUP)) {
             if (groups.isEmpty()) {
                 SettingRow("Create your first group", "Pick apps that share one session timer.") { onOpenGroup(null) }
             }
             groups.forEachIndexed { index, group ->
                 if (index > 0) Divider()
                 val status = statusOf(group, states[group.id], now)
-                Column(Modifier.fillMaxWidth().clickable { onOpenGroup(group.id) }.padding(horizontal = 16.dp, vertical = 14.dp)) {
+                // The tour lights only the newest, the one just made. A light around many would leave its card no room.
+                val lit = if (index == groups.lastIndex) Modifier.tourTarget(tour, Spotlight.GROUP) else Modifier
+                Column(lit.fillMaxWidth().clickable { onOpenGroup(group.id) }.padding(horizontal = 16.dp, vertical = 14.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Box(Modifier.width(82.dp)) { IconStack(group.packages.sorted()) }
                         Column(Modifier.weight(1f)) {
