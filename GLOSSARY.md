@@ -25,7 +25,7 @@ The session and cooldown lengths a group has at a given time. Words shown to peo
 _Avoid_: Plan, preset
 
 **Cover screen**:
-The calm sea shown over an app that is cooling down.
+The calm sea shown over an app that is cooling down. Words shown to people call it "rest screen".
 _Avoid_: Block page, lock screen
 
 **Attempt**:
@@ -43,6 +43,10 @@ _Avoid_: Skip, override
 **Win**:
 A day of clearly less use than the person's own recent usual.
 _Avoid_: Goal, achievement
+
+**First run**:
+The intro, setup and tour, in that order. It ends when the tour's closing card appears.
+_Avoid_: Onboarding, welcome flow
 
 **Intro**:
 The short opening pages that say what Sip is and why it exists.
