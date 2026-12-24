@@ -406,6 +406,11 @@ class SipSettings(context: Context) {
         get() = prefs.getBoolean("intro_finished", false)
         set(value) = prefs.edit { putBoolean("intro_finished", value) }
 
+    /** Whether setup's last tip has been passed. Android can't say whether auto launch is on. */
+    var autoLaunchPassed: Boolean
+        get() = prefs.getBoolean("auto_launch_passed", false)
+        set(value) = prefs.edit { putBoolean("auto_launch_passed", value) }
+
     /** Whether the whole first run is over. */
     var onboarded: Boolean
         get() = prefs.getBoolean("onboarded", false)
@@ -435,7 +440,7 @@ class SipSettings(context: Context) {
         get() = prefs.getString("last_suggestion_line", null)
         set(value) = prefs.edit { putString("last_suggestion_line", value) }
 
-    /** The day the next suggestion is due, or null until setup finishes and the first gap is drawn. */
+    /** The day the next suggestion is due, or null until the first run is over and the first gap is drawn. */
     var nextSuggestionDay: Long?
         get() = if (prefs.contains("next_suggestion_day")) prefs.getLong("next_suggestion_day", 0) else null
         set(value) = prefs.edit {

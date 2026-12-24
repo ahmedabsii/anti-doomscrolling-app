@@ -39,8 +39,8 @@ class SipApp : Application() {
         if (settings.onboarded) startSuggestions()
     }
 
-    /** Setup is over, or was skipped. The first suggestion comes a few days from now. */
-    fun finishSetup() {
+    /** The first run is over. The first suggestion comes a few days from now. */
+    fun finishFirstRun() {
         settings.onboarded = true
         startSuggestions()
     }

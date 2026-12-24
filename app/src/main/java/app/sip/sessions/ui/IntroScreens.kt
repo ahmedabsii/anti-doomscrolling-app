@@ -219,7 +219,7 @@ internal fun IntroScreen(replay: Boolean, onSessionEnd: () -> Unit, onDone: () -
                 if (shown < last) {
                     SwipeUpHint("Tap or swipe up")
                 } else {
-                    DoneButton(if (replay) "Done" else "Set up Sip", Modifier.settling().rise(3), onDone)
+                    Pill(if (replay) "Done" else "Set up Sip", Modifier.settling().rise(3), onDone)
                     Spacer(Modifier.height(24.dp))
                 }
             }
@@ -293,7 +293,7 @@ private fun IntroLine(text: String, order: Int) = Text(
 )
 
 /** Evens out the lines, so a centred sentence never leaves one word alone at its end. */
-private fun TextStyle.balanced(): TextStyle = copy(lineBreak = LineBreak.Heading)
+internal fun TextStyle.balanced(): TextStyle = copy(lineBreak = LineBreak.Heading)
 
 /** A session that drains, then a cooldown that fills back up, on a loop. [onSessionEnd] is told the first time it drains. */
 @Composable
@@ -411,13 +411,6 @@ private fun TypingBubble() {
         repeat(3) { dot ->
             Box(Modifier.size(7.dp).graphicsLayer { alpha = if (beat.toInt() == dot) 1f else 0.4f }.clip(CircleShape).background(SipColors.Mist))
         }
-    }
-}
-
-@Composable
-private fun DoneButton(label: String, modifier: Modifier, onClick: () -> Unit) {
-    Box(modifier.clip(CircleShape).background(SipColors.Sea).clickable(onClick = onClick).padding(horizontal = 32.dp, vertical = 14.dp)) {
-        Text(label, color = SipColors.Text, style = SipType.Title)
     }
 }
 

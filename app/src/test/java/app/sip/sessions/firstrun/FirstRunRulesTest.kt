@@ -5,19 +5,43 @@ import org.junit.Test
 
 class FirstRunRulesTest {
 
+    private fun step(over: Boolean = false, introFinished: Boolean = true, missing: Boolean = false, tipPassed: Boolean = true) =
+        FirstRunRules.step(over, introFinished, missing, tipPassed)
+
     @Test
-    fun `someone new starts at the intro`() {
-        assertEquals(FirstRunStep.INTRO, FirstRunRules.step(over = false, introFinished = false))
+    fun `someone new starts at the intro, whatever is already on`() {
+        assertEquals(FirstRunStep.INTRO, step(introFinished = false, missing = true, tipPassed = false))
+        assertEquals(FirstRunStep.INTRO, step(introFinished = false))
     }
 
     @Test
     fun `finishing the intro leads to setup, and the intro isn't shown again`() {
-        assertEquals(FirstRunStep.SETUP, FirstRunRules.step(over = false, introFinished = true))
+        assertEquals(FirstRunStep.SETUP, step(missing = true, tipPassed = false))
+    }
+
+    @Test
+    fun `with everything on, setup still ends with its auto launch tip`() {
+        assertEquals(FirstRunStep.SETUP, step(tipPassed = false))
+    }
+
+    @Test
+    fun `passing the tip with everything on leads to the tour`() {
+        assertEquals(FirstRunStep.TOUR, step())
+    }
+
+    @Test
+    fun `a permission turned off before the first run is over goes back to setup`() {
+        assertEquals(FirstRunStep.SETUP, step(missing = true))
     }
 
     @Test
     fun `once the first run is over it never comes back`() {
-        assertEquals(FirstRunStep.OVER, FirstRunRules.step(over = true, introFinished = true))
-        assertEquals(FirstRunStep.OVER, FirstRunRules.step(over = true, introFinished = false))
+        assertEquals(FirstRunStep.OVER, step(over = true))
+        assertEquals(FirstRunStep.OVER, step(over = true, introFinished = false, tipPassed = false))
+    }
+
+    @Test
+    fun `a permission turned off later never locks anyone out`() {
+        assertEquals(FirstRunStep.OVER, step(over = true, missing = true))
     }
 }

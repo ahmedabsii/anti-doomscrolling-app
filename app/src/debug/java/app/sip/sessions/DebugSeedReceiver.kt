@@ -51,6 +51,7 @@ class DebugSeedReceiver : BroadcastReceiver() {
             "setup" -> {
                 app.settings.onboarded = false
                 app.settings.introFinished = false
+                app.settings.autoLaunchPassed = false
                 Log.i(TAG, "setup")
             }
             "history" -> {

@@ -1,15 +1,8 @@
 package app.sip.sessions.ui
 
-import android.Manifest
 import android.content.Context
-import android.content.Intent
 import android.media.MediaPlayer
-import android.os.Build
-import android.os.PowerManager
-import android.provider.Settings
 import androidx.activity.compose.BackHandler
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
@@ -95,8 +88,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import androidx.core.app.NotificationManagerCompat
-import androidx.core.net.toUri
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.LifecycleStartEffect
@@ -109,6 +100,7 @@ import app.sip.sessions.data.Group
 import app.sip.sessions.data.InstalledApp
 import app.sip.sessions.firstrun.FirstRunRules
 import app.sip.sessions.firstrun.FirstRunStep
+import app.sip.sessions.firstrun.Need
 import app.sip.sessions.isWatcherEnabled
 import app.sip.sessions.progress.ProgressRules
 import app.sip.sessions.session.GroupState
@@ -132,9 +124,9 @@ private val TAB_BAR_SPACE = 96.dp
 private sealed interface Route {
     /** The intro. On a [replay] from Settings it skips setup at the end. */
     data class Intro(val replay: Boolean) : Route
-    /** What Sip sees, and the choice to turn it on. [from] is the tab that asked, or null during setup. */
-    data class Permission(val from: Tab?) : Route
-    data object KeepRunning : Route
+    data object Setup : Route
+    /** The steps to turn blocking back on, for someone already using Sip. [from] is the tab that asked. */
+    data class TurnOn(val from: Tab) : Route
     data class Main(val tab: Tab = Tab.GROUPS) : Route
     data class Editor(val groupId: Long?) : Route
     data object Celebrate : Route
@@ -147,10 +139,18 @@ fun SipRoot(celebrate: Boolean) {
     var appSound by remember { mutableStateOf(settings.appSound) }
     val sound = appSound(appSound)
     var route by remember {
+        val step = FirstRunRules.step(
+            over = settings.onboarded,
+            introFinished = settings.introFinished,
+            missing = firstMissing(app) != null,
+            tipPassed = settings.autoLaunchPassed,
+        )
         mutableStateOf<Route>(
-            when (FirstRunRules.step(over = settings.onboarded, introFinished = settings.introFinished)) {
+            when (step) {
                 FirstRunStep.INTRO -> Route.Intro(replay = false)
-                FirstRunStep.SETUP -> Route.Permission(from = null)
+                FirstRunStep.SETUP -> Route.Setup
+                // Until there is a tour, making a first group takes its place.
+                FirstRunStep.TOUR -> Route.Editor(null)
                 FirstRunStep.OVER -> if (celebrate) Route.Celebrate else Route.Main()
             },
         )
@@ -161,32 +161,17 @@ fun SipRoot(celebrate: Boolean) {
                 route = Route.Main(Tab.SETTINGS)
             } else {
                 settings.introFinished = true
-                route = Route.Permission(from = null)
+                route = Route.Setup
             }
         }
-        is Route.Permission -> {
-            val leave = {
-                app.finishSetup()
-                route = Route.Main(current.from ?: Tab.GROUPS)
-            }
-            BackHandler(onBack = leave)
-            PermissionScreen(
-                // Settings already lists what keeps Sip running. Everyone else sees that step next.
-                onDone = { route = if (current.from == Tab.SETTINGS) Route.Main(Tab.SETTINGS) else Route.KeepRunning },
-                onNotNow = leave,
-            )
-        }
-        Route.KeepRunning -> KeepRunningScreen {
-            app.finishSetup()
-            // Someone new goes straight to making a first group, with the suggested times already set.
-            route = if (app.store.groups().isEmpty()) Route.Editor(null) else Route.Main()
-        }
+        Route.Setup -> SetupScreen { route = Route.Editor(null) }
+        is Route.TurnOn -> SetupScreen(only = Need.BLOCKING) { route = Route.Main(current.from) }
         is Route.Main -> {
             when (current.tab) {
                 Tab.GROUPS -> HomeScreen(
                     onOpenGroup = { route = Route.Editor(it) },
                     onProgress = { route = Route.Main(Tab.PROGRESS) },
-                    onTurnOn = { route = Route.Permission(from = Tab.GROUPS) },
+                    onTurnOn = { route = Route.TurnOn(from = Tab.GROUPS) },
                     tabs = { selected -> route = Route.Main(selected) },
                 )
                 Tab.PROGRESS -> ProgressScreen(
@@ -200,14 +185,18 @@ fun SipRoot(celebrate: Boolean) {
                         settings.appSound = it
                     },
                     onHowItWorks = { route = Route.Intro(replay = true) },
-                    onTurnOn = { route = Route.Permission(from = Tab.SETTINGS) },
+                    onTurnOn = { route = Route.TurnOn(from = Tab.SETTINGS) },
                     tabs = { selected -> route = Route.Main(selected) },
                 )
             }
         }
         is Route.Editor -> {
-            BackHandler { route = Route.Main() }
-            GroupEditorScreen(current.groupId) { route = Route.Main() }
+            val leave = {
+                if (!settings.onboarded) app.finishFirstRun()
+                route = Route.Main()
+            }
+            BackHandler(onBack = leave)
+            GroupEditorScreen(current.groupId, leave)
         }
         Route.Celebrate -> {
             BackHandler { route = Route.Main(Tab.PROGRESS) }
@@ -240,87 +229,6 @@ private fun Modifier.onSwipeUp(action: () -> Unit) = pointerInput(Unit) {
             }
         },
     )
-}
-
-@Composable
-private fun PermissionScreen(onDone: () -> Unit, onNotNow: () -> Unit) {
-    val context = LocalContext.current
-    val askNotifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
-    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
-        if (context.isWatcherEnabled()) onDone()
-    }
-    PaperSea(Sea.DUSK) {
-        Column(
-            Modifier.fillMaxSize().systemBarsPadding().verticalScroll(rememberScrollState()).padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
-        ) {
-            Spacer(Modifier.height(40.dp))
-            Text("One permission keeps your sessions honest", color = SipColors.Text, style = SipType.Headline)
-            PaperCard(Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("What Sip sees", color = SipColors.Text, style = SipType.Title)
-                    Text(
-                        "Sip uses Android's Accessibility service to see which app is open, so it can time sessions " +
-                            "and cover an app when your time is up. For Instagram, it also checks which screen is " +
-                            "open so your chats can stay free. During a cooldown, it closes a resting app's " +
-                            "floating window.",
-                        color = SipColors.Soft,
-                        style = SipType.Body,
-                    )
-                    Text(
-                        "It never reads or saves your messages. Sip keeps how long you use the apps you choose. " +
-                            "That stays on this phone, and Sip has no internet access.",
-                        color = SipColors.Soft,
-                        style = SipType.Body,
-                    )
-                }
-            }
-            PaperCard(Modifier.fillMaxWidth()) {
-                SettingRow("I agree, turn on Sip", "Opens Android settings. Find Sip and switch it on.") {
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                        askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
-                    }
-                    context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
-                }
-                Divider()
-                SettingRow("Not now", "Sip opens, but can't time or cover apps until you turn it on.", onNotNow)
-            }
-        }
-    }
-}
-
-/** Setup's second step: the permissions that keep Sip running on phones that save battery hard. */
-@Composable
-private fun KeepRunningScreen(onDone: () -> Unit) {
-    val context = LocalContext.current
-    var checks by remember { mutableIntStateOf(0) }
-    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { checks++ }
-    // Blocking is already on by this step, so it's left out.
-    val permissions = remember(checks) { permissionsOf(context).drop(1) }
-    PaperSea(Sea.DUSK) {
-        Column(
-            Modifier.fillMaxSize().systemBarsPadding().verticalScroll(rememberScrollState()).padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
-        ) {
-            Spacer(Modifier.height(40.dp))
-            Text("Keep Sip running", color = SipColors.Text, style = SipType.Headline)
-            Text(
-                "Phones close apps in the background to save battery. Turn these on so Sip keeps timing your " +
-                    "sessions and covers apps on time. You can change them later in Settings.",
-                color = SipColors.Soft,
-                style = SipType.Body,
-            )
-            PaperCard(Modifier.fillMaxWidth()) {
-                permissions.forEachIndexed { index, permission ->
-                    if (index > 0) Divider()
-                    PermissionRow(permission) { openSettings(context, permission.settings) }
-                }
-            }
-            PaperCard(Modifier.fillMaxWidth()) {
-                SettingRow("Continue", null, onDone)
-            }
-        }
-    }
 }
 
 @Composable
@@ -1036,8 +944,8 @@ private fun SettingsScreen(
             permissions.forEachIndexed { index, permission ->
                 if (index > 0) Divider()
                 PermissionRow(permission) {
-                    // Turning blocking on always starts with what Sip sees.
-                    if (index == 0 && permission.on == false) onTurnOn() else openSettings(context, permission.settings)
+                    // Turning blocking on always starts with what Sip does with it.
+                    if (index == 0 && permission.on == false) onTurnOn() else permission.open()
                 }
             }
         }
@@ -1065,50 +973,25 @@ private fun SettingsScreen(
 }
 
 /** One permission Sip needs or works better with. [on] is null where Android can't tell. */
-private data class Permission(val title: String, val detail: String, val on: Boolean?, val settings: Intent)
+private data class Permission(val title: String, val detail: String, val on: Boolean?, val open: () -> Unit)
 
 private fun permissionsOf(context: Context): List<Permission> {
-    val app = "package:${context.packageName}".toUri()
-    val power = context.getSystemService(PowerManager::class.java)
+    fun of(need: Need, title: String, detail: String) = Permission(title, detail, need.isOn(context)) { need.openSettings(context) }
     return listOf(
-        Permission(
-            "Blocking",
-            "Required. Lets Sip see which app is open, and cover it when time is up.",
-            context.isWatcherEnabled(),
-            Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS),
-        ),
-        Permission(
-            "Notifications",
-            "For \u201c2 minutes left\u201d, and when a cooldown is over.",
-            NotificationManagerCompat.from(context).areNotificationsEnabled(),
-            Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName),
-        ),
-        Permission(
+        of(Need.BLOCKING, "Blocking", "Required. Lets Sip know which app is open, and block it when time is up."),
+        of(Need.NOTIFICATIONS, "Notifications", "For \u201c2 minutes left\u201d, and when a cooldown is over."),
+        of(
+            Need.BACKGROUND,
             "Run in the background",
             "Stops Android closing Sip to save battery. Find Sip in the list and choose not to optimize it.",
-            power.isIgnoringBatteryOptimizations(context.packageName),
-            Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS),
         ),
-        Permission(
-            "Show over other apps",
-            "Helps the cover screen open over any app, straight away.",
-            Settings.canDrawOverlays(context),
-            Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, app),
-        ),
+        of(Need.OVERLAY, "Show over other apps", "Helps the cover screen open over any app, straight away."),
         Permission(
             "Auto launch",
             "Some phones, like realme, close apps anyway. In App info \u203a Battery usage, allow background activity and auto launch.",
-            null,
-            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, app),
-        ),
+            on = null,
+        ) { openAppInfo(context) },
     )
-}
-
-/** Opens the page, or Sip's App info if this phone doesn't have that page. */
-private fun openSettings(context: Context, intent: Intent) {
-    runCatching { context.startActivity(intent) }.onFailure {
-        context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, "package:${context.packageName}".toUri()))
-    }
 }
 
 @Composable
