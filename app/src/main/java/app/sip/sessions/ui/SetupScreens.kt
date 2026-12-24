@@ -72,6 +72,7 @@ import androidx.core.net.toUri
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
+import app.sip.sessions.firstrun.FirstRunRules
 import app.sip.sessions.firstrun.Need
 import app.sip.sessions.isWatcherEnabled
 import app.sip.sessions.sip
@@ -94,7 +95,7 @@ internal fun Need.isOn(context: Context): Boolean = when (this) {
     Need.OVERLAY -> Settings.canDrawOverlays(context)
 }
 
-internal fun firstMissing(context: Context): Need? = Need.entries.firstOrNull { !it.isOn(context) }
+internal fun firstMissing(context: Context): Need? = FirstRunRules.firstMissing { it.isOn(context) }
 
 /** Opens the Android page where this is turned on. */
 internal fun Need.openSettings(context: Context) {
@@ -112,10 +113,10 @@ internal fun openAppInfo(context: Context) =
     context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, "package:${context.packageName}".toUri()))
 
 /** One thing to press. The words between stars are the ones to look for on the phone. */
-private class Press(val what: String, val note: String? = null)
+internal class Press(val what: String, val note: String? = null)
 
-/** What setup says about one permission. */
-private class Asking(
+/** What Sip says about one permission, in setup, on Home and in Settings. */
+internal class Asking(
     val name: String,
     val title: String,
     val why: String,
@@ -127,9 +128,12 @@ private class Asking(
     val nowOn: String,
     /** What Sip needs it for, to finish "Sip needs this ...". */
     val neededTo: String,
+    /** Home's card when it's off, and what goes wrong until it's on. */
+    val nowOff: String,
+    val without: String,
 )
 
-private val Need.asking: Asking
+internal val Need.asking: Asking
     get() = when (this) {
         Need.BLOCKING -> Asking(
             name = "Accessibility",
@@ -146,6 +150,8 @@ private val Need.asking: Asking
             lost = "Can’t find Sip? Scroll to the bottom of the Accessibility page.",
             nowOn = "Sip is on",
             neededTo = "to know which app is open. It can’t time your sessions without it.",
+            nowOff = "Accessibility is off",
+            without = "Sip can’t time your sessions or block your apps.",
         )
         Need.NOTIFICATIONS -> Asking(
             name = "Notifications",
@@ -164,6 +170,8 @@ private val Need.asking: Asking
             },
             nowOn = "Notifications are on",
             neededTo = "to tell you when your rest is over, and to warn you before longer sessions end.",
+            nowOff = "Notifications are off",
+            without = "Your session ends with no warning, and you won’t know when your rest is over.",
         )
         Need.BACKGROUND -> Asking(
             name = "Run in the background",
@@ -184,6 +192,8 @@ private val Need.asking: Asking
                 "that doesn’t limit Sip’s battery use.",
             nowOn = "Sip can run in the background",
             neededTo = "so your phone doesn’t close it in the middle of a session.",
+            nowOff = "Run in the background is off",
+            without = "Sip can fall asleep in the middle of your session.",
         )
         Need.OVERLAY -> Asking(
             name = "Show over other apps",
@@ -200,6 +210,8 @@ private val Need.asking: Asking
                 "other apps” or “Appear on top”.",
             nowOn = "Sip can show your rest screen",
             neededTo = "to show your rest screen the moment a session ends.",
+            nowOff = "Show over other apps is off",
+            without = "Your rest screen may not appear when your session ends.",
         )
     }
 

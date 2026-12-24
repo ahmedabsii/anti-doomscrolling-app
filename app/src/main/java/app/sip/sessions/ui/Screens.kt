@@ -53,6 +53,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableStateSetOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -101,7 +102,6 @@ import app.sip.sessions.data.InstalledApp
 import app.sip.sessions.firstrun.FirstRunRules
 import app.sip.sessions.firstrun.FirstRunStep
 import app.sip.sessions.firstrun.Need
-import app.sip.sessions.isWatcherEnabled
 import app.sip.sessions.progress.ProgressRules
 import app.sip.sessions.session.GroupState
 import app.sip.sessions.sip
@@ -125,8 +125,6 @@ private sealed interface Route {
     /** The intro. On a [replay] from Settings it skips setup at the end. */
     data class Intro(val replay: Boolean) : Route
     data object Setup : Route
-    /** The steps to turn blocking back on, for someone already using Sip. [from] is the tab that asked. */
-    data class TurnOn(val from: Tab) : Route
     data class Main(val tab: Tab = Tab.GROUPS) : Route
     data class Editor(val groupId: Long?) : Route
     data object Celebrate : Route
@@ -155,6 +153,12 @@ fun SipRoot(celebrate: Boolean) {
             },
         )
     }
+    // A permission being turned back on, over the tab that asked. It's kept if Android closes Sip while its settings are open.
+    var turningOn by rememberSaveable { mutableStateOf<Need?>(null) }
+    turningOn?.let { need ->
+        SetupScreen(only = need) { turningOn = null }
+        return
+    }
     when (val current = route) {
         is Route.Intro -> IntroScreen(current.replay, onSessionEnd = { sound.ring(R.raw.chime_warning) }) {
             if (current.replay) {
@@ -165,13 +169,12 @@ fun SipRoot(celebrate: Boolean) {
             }
         }
         Route.Setup -> SetupScreen { route = Route.Editor(null) }
-        is Route.TurnOn -> SetupScreen(only = Need.BLOCKING) { route = Route.Main(current.from) }
         is Route.Main -> {
             when (current.tab) {
                 Tab.GROUPS -> HomeScreen(
                     onOpenGroup = { route = Route.Editor(it) },
                     onProgress = { route = Route.Main(Tab.PROGRESS) },
-                    onTurnOn = { route = Route.TurnOn(from = Tab.GROUPS) },
+                    onTurnOn = { turningOn = it },
                     tabs = { selected -> route = Route.Main(selected) },
                 )
                 Tab.PROGRESS -> ProgressScreen(
@@ -185,7 +188,7 @@ fun SipRoot(celebrate: Boolean) {
                         settings.appSound = it
                     },
                     onHowItWorks = { route = Route.Intro(replay = true) },
-                    onTurnOn = { route = Route.TurnOn(from = Tab.SETTINGS) },
+                    onTurnOn = { turningOn = it },
                     tabs = { selected -> route = Route.Main(selected) },
                 )
             }
@@ -304,7 +307,7 @@ private fun TabbedScreen(sea: Sea, tab: Tab, tabs: (Tab) -> Unit, body: @Composa
 }
 
 @Composable
-private fun HomeScreen(onOpenGroup: (Long?) -> Unit, onProgress: () -> Unit, onTurnOn: () -> Unit, tabs: (Tab) -> Unit) {
+private fun HomeScreen(onOpenGroup: (Long?) -> Unit, onProgress: () -> Unit, onTurnOn: (Need) -> Unit, tabs: (Tab) -> Unit) {
     val apps = LocalContext.current.sip.apps
     LaunchedEffect(Unit) { withContext(Dispatchers.Default) { apps.load() } }
     val context = LocalContext.current
@@ -322,8 +325,8 @@ private fun HomeScreen(onOpenGroup: (Long?) -> Unit, onProgress: () -> Unit, onT
     }
     val (sessions, cooldowns) = remember(revision, today) { app.store.countsOn(today) }
     val streak = remember(revision, today) { ProgressRules.streak(app.store.winDays(), today - 1) }
-    var watcherOn by remember { mutableStateOf(context.isWatcherEnabled()) }
-    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { watcherOn = context.isWatcherEnabled() }
+    var missing by remember { mutableStateOf(firstMissing(context)) }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { missing = firstMissing(context) }
     val windowHeight = LocalWindowInfo.current.containerSize.height
     val seaSpace = with(LocalDensity.current) { (windowHeight * MORNING_SEA_SHARE).toDp() }
 
@@ -335,9 +338,9 @@ private fun HomeScreen(onOpenGroup: (Long?) -> Unit, onProgress: () -> Unit, onT
                 SipIcon(Glyph.PLUS, SipColors.Text, 26.dp)
             }
         }
-        if (!watcherOn) {
+        missing?.let { need ->
             PaperCard(Modifier.fillMaxWidth().padding(top = 8.dp)) {
-                SettingRow("Sip is switched off", "Blocking won't work until you turn it on.", onTurnOn)
+                SettingRow(need.asking.nowOff, need.asking.without) { onTurnOn(need) }
             }
         }
         Spacer(Modifier.height(seaSpace))
@@ -927,7 +930,7 @@ private fun SettingsScreen(
     appSound: Boolean,
     onAppSound: (Boolean) -> Unit,
     onHowItWorks: () -> Unit,
-    onTurnOn: () -> Unit,
+    onTurnOn: (Need) -> Unit,
     tabs: (Tab) -> Unit,
 ) {
     val context = LocalContext.current
@@ -944,8 +947,11 @@ private fun SettingsScreen(
             permissions.forEachIndexed { index, permission ->
                 if (index > 0) Divider()
                 PermissionRow(permission) {
-                    // Turning blocking on always starts with what Sip does with it.
-                    if (index == 0 && permission.on == false) onTurnOn() else permission.open()
+                    when {
+                        permission.need == null -> openAppInfo(context)
+                        permission.on == true -> permission.need.openSettings(context)
+                        else -> onTurnOn(permission.need)
+                    }
                 }
             }
         }
@@ -972,27 +978,23 @@ private fun SettingsScreen(
     }
 }
 
-/** One permission Sip needs or works better with. [on] is null where Android can't tell. */
-private data class Permission(val title: String, val detail: String, val on: Boolean?, val open: () -> Unit)
+/** One row of the permissions in Settings. Auto launch is no [need], and [on] is null for it since Android can't tell. */
+private data class Permission(val need: Need?, val title: String, val detail: String, val on: Boolean?)
 
-private fun permissionsOf(context: Context): List<Permission> {
-    fun of(need: Need, title: String, detail: String) = Permission(title, detail, need.isOn(context)) { need.openSettings(context) }
-    return listOf(
-        of(Need.BLOCKING, "Blocking", "Required. Lets Sip know which app is open, and block it when time is up."),
-        of(Need.NOTIFICATIONS, "Notifications", "For \u201c2 minutes left\u201d, and when a cooldown is over."),
-        of(
-            Need.BACKGROUND,
-            "Run in the background",
-            "Stops Android closing Sip to save battery. Find Sip in the list and choose not to optimize it.",
-        ),
-        of(Need.OVERLAY, "Show over other apps", "Helps the cover screen open over any app, straight away."),
-        Permission(
-            "Auto launch",
-            "Some phones, like realme, close apps anyway. In App info \u203a Battery usage, allow background activity and auto launch.",
-            on = null,
-        ) { openAppInfo(context) },
-    )
-}
+private fun permissionsOf(context: Context): List<Permission> = Need.entries.map { need ->
+    val detail = when (need) {
+        Need.BLOCKING -> "Lets Sip know which app is open, and block it when time is up."
+        Need.NOTIFICATIONS -> "For \u201c2 minutes left\u201d, and when a cooldown is over."
+        Need.BACKGROUND -> "Stops your phone closing Sip to save battery."
+        Need.OVERLAY -> "Lets your rest screen appear the moment a session ends."
+    }
+    Permission(need, need.asking.name, detail, need.isOn(context))
+} + Permission(
+    need = null,
+    title = "Auto launch",
+    detail = "Some phones, like realme, close apps anyway. In App info \u203a Battery usage, allow background activity and auto launch.",
+    on = null,
+)
 
 @Composable
 private fun PermissionRow(permission: Permission, onClick: () -> Unit) {

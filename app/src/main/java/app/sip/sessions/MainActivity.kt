@@ -36,8 +36,9 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        // Coming back partway through the first run carries on where it was.
-        if (sip.settings.onboarded) opens += 1
+        // Tapping Sip's icon carries on where it was, such as partway through turning a permission on, and so does
+        // anything during the first run. Only a tapped notification asks for another screen.
+        if (sip.settings.onboarded && intent.action != Intent.ACTION_MAIN) opens += 1
     }
 
     companion object {

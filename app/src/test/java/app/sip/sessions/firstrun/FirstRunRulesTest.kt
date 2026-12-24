@@ -1,12 +1,15 @@
 package app.sip.sessions.firstrun
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 
 class FirstRunRulesTest {
 
     private fun step(over: Boolean = false, introFinished: Boolean = true, missing: Boolean = false, tipPassed: Boolean = true) =
         FirstRunRules.step(over, introFinished, missing, tipPassed)
+
+    private fun missingWith(vararg on: Need) = FirstRunRules.firstMissing { it in on }
 
     @Test
     fun `someone new starts at the intro, whatever is already on`() {
@@ -43,5 +46,23 @@ class FirstRunRulesTest {
     @Test
     fun `a permission turned off later never locks anyone out`() {
         assertEquals(FirstRunStep.OVER, step(over = true, missing = true))
+    }
+
+    @Test
+    fun `with several permissions off, the first in setup's order is named`() {
+        assertEquals(Need.BLOCKING, missingWith())
+        assertEquals(Need.NOTIFICATIONS, missingWith(Need.BLOCKING))
+        assertEquals(Need.BACKGROUND, missingWith(Need.OVERLAY, Need.NOTIFICATIONS, Need.BLOCKING))
+        assertEquals(Need.NOTIFICATIONS, missingWith(Need.BLOCKING, Need.BACKGROUND))
+    }
+
+    @Test
+    fun `the last permission is named when it's the only one off`() {
+        assertEquals(Need.OVERLAY, missingWith(Need.BLOCKING, Need.NOTIFICATIONS, Need.BACKGROUND))
+    }
+
+    @Test
+    fun `with every permission on, none is named`() {
+        assertNull(missingWith(Need.BLOCKING, Need.NOTIFICATIONS, Need.BACKGROUND, Need.OVERLAY))
     }
 }

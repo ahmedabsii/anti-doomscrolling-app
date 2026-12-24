@@ -19,4 +19,7 @@ object FirstRunRules {
         missing || !tipPassed -> FirstRunStep.SETUP
         else -> FirstRunStep.TOUR
     }
+
+    /** The one to ask for next, or to name on Home when several are off. */
+    fun firstMissing(isOn: (Need) -> Boolean): Need? = Need.entries.firstOrNull { !isOn(it) }
 }
