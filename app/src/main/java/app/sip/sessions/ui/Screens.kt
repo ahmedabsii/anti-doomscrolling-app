@@ -99,6 +99,8 @@ import app.sip.sessions.cooldown.CooldownSound
 import app.sip.sessions.data.CooldownSoundChoice
 import app.sip.sessions.data.Group
 import app.sip.sessions.data.InstalledApp
+import app.sip.sessions.firstrun.FirstRunRules
+import app.sip.sessions.firstrun.FirstRunStep
 import app.sip.sessions.isWatcherEnabled
 import app.sip.sessions.progress.ProgressRules
 import app.sip.sessions.session.GroupState
@@ -135,19 +137,24 @@ fun SipRoot(celebrate: Boolean) {
     val app = LocalContext.current.sip
     val settings = app.settings
     var appSound by remember { mutableStateOf(settings.appSound) }
-    AppSound(appSound)
+    val sound = appSound(appSound)
     var route by remember {
         mutableStateOf<Route>(
-            when {
-                !settings.onboarded -> Route.Intro(replay = false)
-                celebrate -> Route.Celebrate
-                else -> Route.Main()
+            when (FirstRunRules.step(over = settings.onboarded, introFinished = settings.introFinished)) {
+                FirstRunStep.INTRO -> Route.Intro(replay = false)
+                FirstRunStep.SETUP -> Route.Permission(from = null)
+                FirstRunStep.OVER -> if (celebrate) Route.Celebrate else Route.Main()
             },
         )
     }
     when (val current = route) {
-        is Route.Intro -> IntroScreen(current.replay) {
-            route = if (current.replay) Route.Main(Tab.SETTINGS) else Route.Permission(from = null)
+        is Route.Intro -> IntroScreen(current.replay, onSessionEnd = { sound.ring(R.raw.chime_warning) }) {
+            if (current.replay) {
+                route = Route.Main(Tab.SETTINGS)
+            } else {
+                settings.introFinished = true
+                route = Route.Permission(from = null)
+            }
         }
         is Route.Permission -> {
             val leave = {
@@ -203,13 +210,14 @@ fun SipRoot(celebrate: Boolean) {
 
 /** Zen sounds, quietly, while Sip is on screen. It stays silent while other audio is playing. */
 @Composable
-private fun AppSound(on: Boolean) {
+private fun appSound(on: Boolean): CooldownSound {
     val context = LocalContext.current
     val sound = remember { CooldownSound(context.applicationContext) }
     LifecycleStartEffect(on) {
         if (on) sound.start(CooldownSoundChoice.ZEN, makesWay = true)
         onStopOrDispose { sound.stop() }
     }
+    return sound
 }
 
 private fun Modifier.onSwipeUp(action: () -> Unit) = pointerInput(Unit) {
@@ -1022,7 +1030,7 @@ private fun SettingsScreen(
         }
         Spacer(Modifier.height(20.dp))
         PaperCard(Modifier.fillMaxWidth()) {
-            SettingRow("How Sip works", "The intro again: sessions and the cover screen.", onHowItWorks)
+            SettingRow("How Sip works", "The intro again: sessions, rests and your chats.", onHowItWorks)
         }
         Spacer(Modifier.height(12.dp))
         PaperCard(Modifier.fillMaxWidth()) {

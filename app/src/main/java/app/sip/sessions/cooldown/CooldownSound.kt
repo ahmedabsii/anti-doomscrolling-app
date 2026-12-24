@@ -23,6 +23,8 @@ private const val MAX_VOLUME = 0.16f
 private const val START_LEVEL = 0.5f
 private const val FADE_IN_MS = 12_000L
 private const val FADE_OUT_MS = 900L
+// For a moment after a sound ends, Android still counts it as playing.
+private const val LAST_NOTE_MS = 500L
 private const val FADE_STEP_MS = 50L
 private const val EMPTY_BREATH_LEVEL = 0.8f
 
@@ -40,12 +42,24 @@ class CooldownSound(private val context: Context) {
     private var track: MediaPlayer? = null
     private var fade: Job? = null
     private var volume = 0f
+    private var bell: MediaPlayer? = null
+    private var ending: Job? = null
+    private var waiting: Job? = null
 
     /**
      * Starts [choice]. A cover screen takes the audio focus, which also stops whatever the kicked-out app was
      * playing. Inside Sip the sound [makesWay] instead: it stays silent while other audio is playing.
      */
     fun start(choice: CooldownSoundChoice, makesWay: Boolean = false) {
+        val last = ending
+        if (makesWay && last?.isActive == true) {
+            // Its own last notes would pass for other audio, so it waits for them to fade.
+            waiting = scope.launch {
+                last.join()
+                start(choice, makesWay = true)
+            }
+            return
+        }
         if (makesWay) {
             if (audio.isMusicActive) return
         } else {
@@ -68,19 +82,35 @@ class CooldownSound(private val context: Context) {
         fade = scope.launch { followBreath(player) }
     }
 
+    /** Plays one short [tone] over the loop. If the loop made way for other audio, or is off, this stays silent too. */
+    fun ring(@RawRes tone: Int) {
+        if (track == null) return
+        bell?.release()
+        bell = MediaPlayer.create(context, tone)?.apply {
+            setOnCompletionListener {
+                it.release()
+                bell = null
+            }
+            start()
+        }
+    }
+
     fun stop() {
+        waiting?.cancel()
         fade?.cancel()
         val player = track
         track = null
+        val ringing = bell
+        ringing?.setOnCompletionListener(null)
+        bell = null
         val request = focus
         focus = null
-        scope.launch {
-            if (player != null) {
-                ramp(player, volume, 0f, FADE_OUT_MS)
-                player.stop()
-                player.release()
-            }
+        if (player == null && request == null) return
+        ending = scope.launch {
+            ringing?.let { launch { end(it, 1f) } }
+            if (player != null) end(player, volume)
             request?.let(audio::abandonAudioFocusRequest)
+            delay(LAST_NOTE_MS)
         }
     }
 
@@ -95,6 +125,12 @@ class CooldownSound(private val context: Context) {
             player.setVolume(volume, volume)
             delay(FADE_STEP_MS)
         }
+    }
+
+    private suspend fun end(player: MediaPlayer, from: Float) {
+        ramp(player, from, 0f, FADE_OUT_MS)
+        player.stop()
+        player.release()
     }
 
     private suspend fun ramp(player: MediaPlayer, from: Float, to: Float, durationMs: Long) {

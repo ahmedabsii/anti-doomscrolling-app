@@ -47,9 +47,10 @@ class DebugSeedReceiver : BroadcastReceiver() {
                 app.settings.seenBlockedHint = false
                 Log.i(TAG, "hints")
             }
-            // Shows first-time setup again on the next open, keeping groups and history.
+            // Starts the first run again on the next open, keeping groups and history.
             "setup" -> {
                 app.settings.onboarded = false
+                app.settings.introFinished = false
                 Log.i(TAG, "setup")
             }
             "history" -> {

@@ -32,7 +32,8 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        opens += 1
+        // Coming back partway through the first run carries on where it was.
+        if (sip.settings.onboarded) opens += 1
     }
 
     companion object {

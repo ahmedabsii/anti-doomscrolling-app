@@ -401,6 +401,12 @@ class SipSettings(context: Context) {
         get() = prefs.getBoolean("seen_blocked_hint", false)
         set(value) = prefs.edit { putBoolean("seen_blocked_hint", value) }
 
+    /** Whether the intro has been finished, so it isn't shown again on opening. */
+    var introFinished: Boolean
+        get() = prefs.getBoolean("intro_finished", false)
+        set(value) = prefs.edit { putBoolean("intro_finished", value) }
+
+    /** Whether the whole first run is over. */
     var onboarded: Boolean
         get() = prefs.getBoolean("onboarded", false)
         set(value) = prefs.edit { putBoolean("onboarded", value) }
