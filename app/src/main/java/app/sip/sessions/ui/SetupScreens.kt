@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.os.PowerManager
+import android.os.SystemClock
 import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
@@ -41,6 +42,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -79,6 +81,8 @@ private const val PAGE_FADE_MS = 500
 private const val TICK_MS = 1_500L
 // Some phones take a moment to say that something was turned on.
 private const val CHECK_EVERY_MS = 500L
+// Android's page takes a moment to appear, and a second tap before then would open another on top.
+private const val OPENING_MS = 1_000L
 
 // Android 13 is the first to ask about notifications in a question of its own.
 private val ASKS_ABOUT_NOTIFICATIONS = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
@@ -248,6 +252,7 @@ internal fun SetupScreen(only: Need? = null, onDone: () -> Unit) {
     }
     var page by remember { mutableStateOf(next() ?: only?.let(SetupPage::NowOn) ?: SetupPage.AutoLaunch) }
     fun moveOn() {
+        missed = null
         next()?.let { page = it } ?: onDone()
     }
     fun refuse(need: Need) {
@@ -260,7 +265,6 @@ internal fun SetupScreen(only: Need? = null, onDone: () -> Unit) {
             val need = page.waitsFor ?: return
             if (!need.isOn(context)) return
             haptics.performHapticFeedback(HapticFeedbackType.Confirm)
-            missed = null
             page = SetupPage.NowOn(need)
         }
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
@@ -282,8 +286,17 @@ internal fun SetupScreen(only: Need? = null, onDone: () -> Unit) {
         val answered = granted || couldAsk || canAskAgain(activity)
         if (!Need.NOTIFICATIONS.isOn(context) && (granted || !answered)) Need.NOTIFICATIONS.openSettings(context)
     }
-    fun open(need: Need) {
+    var openedAt by remember { mutableLongStateOf(-OPENING_MS) }
+    fun once(open: () -> Unit) {
+        val now = SystemClock.elapsedRealtime()
+        if (now - openedAt < OPENING_MS) return
+        openedAt = now
+        open()
+    }
+    fun open(need: Need) = once {
         opened = need
+        // Said afresh on return, so it's noticed the second time too.
+        missed = null
         if (need == Need.NOTIFICATIONS && ASKS_ABOUT_NOTIFICATIONS) {
             couldAsk = canAskAgain(activity)
             askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
@@ -334,7 +347,7 @@ internal fun SetupScreen(only: Need? = null, onDone: () -> Unit) {
             is SetupPage.NowOn -> NowOnPage(shown.need, ::moveOn)
             is SetupPage.Sorry -> SorryPage(shown.need) { page = pageFor(shown.need) }
             SetupPage.AutoLaunch -> AutoLaunchPage(
-                onOpen = { openAppInfo(context) },
+                onOpen = { once { openAppInfo(context) } },
                 onContinue = {
                     settings.autoLaunchPassed = true
                     // Something may have been turned off again while this page was open.
