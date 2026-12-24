@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
@@ -36,9 +37,11 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -79,6 +82,10 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
@@ -96,6 +103,7 @@ import androidx.lifecycle.compose.LifecycleStartEffect
 import app.sip.sessions.LiveSession
 import app.sip.sessions.R
 import app.sip.sessions.cooldown.CooldownSound
+import app.sip.sessions.data.AppSections
 import app.sip.sessions.data.CooldownSoundChoice
 import app.sip.sessions.data.Group
 import app.sip.sessions.data.InstalledApp
@@ -484,12 +492,13 @@ private fun GroupEditorScreen(groupId: Long?, onDone: () -> Unit) {
     val state = remember(groupId) { groupId?.let { app.store.states()[it] } }
     val locked = (state?.cooldownEndsAt ?: 0) > app.stableNow()
     val canSave = !locked && name.isNotBlank() && picked.isNotEmpty()
-    val shown = remember(allApps, query) { allApps.filter { it.label.contains(query.trim(), ignoreCase = true) } }
+    val shown = remember(allApps, query) { AppSections.of(allApps, query) }
+    val list = rememberLazyGridState()
 
     PaperSea(Sea.DUSK) {
-        Column(Modifier.fillMaxSize().systemBarsPadding()) {
+        Column(Modifier.fillMaxSize().systemBarsPadding().imePadding()) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(44.dp).clickable(onClick = onDone), contentAlignment = Alignment.Center) {
+                Box(Modifier.size(44.dp).semantics { contentDescription = "Back" }.clickable(role = Role.Button, onClick = onDone), contentAlignment = Alignment.Center) {
                     SipIcon(Glyph.BACK, SipColors.Text)
                 }
                 Text(
@@ -500,7 +509,7 @@ private fun GroupEditorScreen(groupId: Long?, onDone: () -> Unit) {
                     modifier = Modifier.weight(1f),
                 )
                 Box(
-                    Modifier.size(44.dp).clickable(enabled = canSave) {
+                    Modifier.size(44.dp).semantics { contentDescription = "Save group" }.clickable(enabled = canSave, role = Role.Button) {
                         app.store.saveGroup(
                             Group(
                                 id = groupId ?: 0,
@@ -522,6 +531,7 @@ private fun GroupEditorScreen(groupId: Long?, onDone: () -> Unit) {
             LazyVerticalGrid(
                 columns = GridCells.Fixed(4),
                 modifier = Modifier.fillMaxSize(),
+                state = list,
                 contentPadding = androidx.compose.foundation.layout.PaddingValues(start = EDITOR_SIDE, end = EDITOR_SIDE, bottom = 28.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -550,17 +560,27 @@ private fun GroupEditorScreen(groupId: Long?, onDone: () -> Unit) {
                 // The search stays pinned at the top, so any app is a few letters away without scrolling.
                 stickyHeader(key = "search") {
                     Box(Modifier.edgeToEdge(EDITOR_SIDE).background(SEARCH_BAND).padding(start = EDITOR_SIDE, end = EDITOR_SIDE, top = 10.dp, bottom = 14.dp)) {
-                        SipField(query, "Search all your apps") { query = it }
+                        SipField(query, "Search all your apps") {
+                            query = it
+                            // Typing brings the first matches up under the search, wherever the list was.
+                            list.requestScrollToItem(SEARCH_ITEM)
+                        }
                     }
                 }
-                if (shown.isEmpty() && allApps.isNotEmpty()) {
+                if (shown.isEmpty && allApps.isNotEmpty()) {
                     item(span = { GridItemSpan(4) }) {
                         Text("No apps match \u201c${query.trim()}\u201d", color = SipColors.Muted, style = SipType.Body, textAlign = TextAlign.Center)
                     }
                 }
-                items(shown, key = { it.packageName }, contentType = { "app" }) { item ->
-                    AppTile(item, item.packageName in picked, enabled = !locked) {
-                        if (item.packageName in picked) picked -= item.packageName else picked += item.packageName
+                listOf("Social" to shown.social, "All other apps" to shown.others).forEach { (title, apps) ->
+                    if (apps.isEmpty()) return@forEach
+                    item(key = title, span = { GridItemSpan(4) }) {
+                        Text(title, color = SipColors.Muted, style = SipType.Caption, modifier = Modifier.padding(top = 4.dp).semantics { heading() })
+                    }
+                    items(apps, key = { it.packageName }, contentType = { "app" }) { item ->
+                        AppTile(item, item.packageName in picked, enabled = !locked) {
+                            if (item.packageName in picked) picked -= item.packageName else picked += item.packageName
+                        }
                     }
                 }
                 item(span = { GridItemSpan(4) }) {
@@ -602,6 +622,9 @@ private fun GroupEditorScreen(groupId: Long?, onDone: () -> Unit) {
 
 private val EDITOR_SIDE = 16.dp
 
+// The search comes after the name and times, which are one item.
+private const val SEARCH_ITEM = 1
+
 // The sky's own shade, solid behind the search and fading at its foot, so apps slide softly under it.
 private val SEARCH_BAND = lerp(SipColors.Night, Color.Black, 0.4f).let {
     Brush.verticalGradient(0f to it, 0.8f to it, 1f to Color.Transparent)
@@ -633,9 +656,9 @@ private fun SipField(value: String, hint: String, onChange: (String) -> Unit) {
             singleLine = true,
             textStyle = SipType.Body.copy(color = SipColors.Text),
             cursorBrush = SolidColor(SipColors.Mist),
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().semantics { contentDescription = hint },
         )
-        if (value.isEmpty()) Text(hint, color = SipColors.Muted, style = SipType.Body)
+        if (value.isEmpty()) Text(hint, color = SipColors.Muted, style = SipType.Body, modifier = Modifier.clearAndSetSemantics {})
     }
 }
 
@@ -668,14 +691,16 @@ private fun TimeSlider(
         }
         Text("${minutes.toInt()} min", color = SipColors.Text, style = SipType.Value, modifier = Modifier.alignByBaseline())
     }
-    SipSlider(minutes, range, step, enabled = !locked, mark = recommended.toFloat(), onChange = onChange)
+    SipSlider(label, minutes, plural(minutes.toInt(), "minute"), range, step, enabled = !locked, mark = recommended.toFloat(), onChange = onChange)
 }
 
 @Composable
 private fun AppTile(item: InstalledApp, selected: Boolean, enabled: Boolean, onToggle: () -> Unit) {
     val usable = enabled && !item.isProtected
     Column(
-        Modifier.alpha(if (item.isProtected) 0.5f else 1f).clickable(enabled = usable, onClick = onToggle).padding(vertical = 2.dp),
+        Modifier.alpha(if (item.isProtected) 0.5f else 1f)
+            .toggleable(selected, enabled = usable, role = Role.Checkbox) { onToggle() }
+            .padding(vertical = 2.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Box {

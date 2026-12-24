@@ -40,7 +40,6 @@ class InstalledApps(private val context: Context) {
             .map { it.activityInfo.packageName to it.loadLabel(packages).toString() }
             .distinctBy { it.first }
             .map { (name, label) -> InstalledApp(name, label, name in protectedApps) }
-            .sortedBy { it.label.lowercase() }
         if (apps != known) known = apps
         return known
     }
