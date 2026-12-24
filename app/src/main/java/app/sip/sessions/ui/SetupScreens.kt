@@ -133,10 +133,11 @@ private val Need.asking: Asking
     get() = when (this) {
         Need.BLOCKING -> Asking(
             name = "Accessibility",
-            title = "Turn on Sip in 4 steps",
-            why = "Here’s what to press once Android’s settings open.",
+            title = "Turn on Sip, step by step",
+            why = "Here’s exactly what to press.",
             button = "Open Accessibility settings",
             presses = listOf(
+                Press("Tap *Open Accessibility settings* below."),
                 Press("Tap *Downloaded apps*.", "On some phones it’s “Installed apps”, or Sip is already in the list."),
                 Press("Tap *Sip*."),
                 Press("Turn on the switch at the top.", "It may say “Use Sip”."),
@@ -154,7 +155,7 @@ private val Need.asking: Asking
             presses = if (ASKS_ABOUT_NOTIFICATIONS) {
                 listOf(Press("Tap *Allow notifications* below."), Press("Android asks if Sip can send notifications. Tap *Allow*."))
             } else {
-                listOf(Press("Turn on the first switch."), Press("Go back to Sip."))
+                listOf(Press("Tap *Open notification settings* below."), Press("Turn on the first switch."), Press("Go back to Sip."))
             },
             lost = if (ASKS_ABOUT_NOTIFICATIONS) {
                 "No question? Sip’s notification settings open instead. Turn on the first switch, then go back to Sip."
@@ -170,6 +171,7 @@ private val Need.asking: Asking
             why = "Phones close apps to save battery. Without this, Sip can fall asleep in the middle of your session.",
             button = "Open battery settings",
             presses = listOf(
+                Press("Tap *Open battery settings* below."),
                 Press("Scroll to *Sip* and tap it.", "Not in the list? Tap *Not optimized* at the top, then *All apps*."),
                 Press(
                     "If you find *Allow background usage*, tap those words, then *Unrestricted*.",
@@ -189,6 +191,7 @@ private val Need.asking: Asking
             why = "So a calm screen can appear over an app the moment your session ends.",
             button = "Open the settings",
             presses = listOf(
+                Press("Tap *Open the settings* below."),
                 Press("Scroll to *Sip* and tap it.", "Some phones open Sip’s own page straight away."),
                 Press("Turn on the switch."),
                 Press("Go back to Sip."),
