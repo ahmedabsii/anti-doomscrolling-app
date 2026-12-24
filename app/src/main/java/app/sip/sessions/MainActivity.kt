@@ -18,6 +18,9 @@ class MainActivity : ComponentActivity() {
 
     private var opens by mutableIntStateOf(0)
 
+    /** Whether the steps for turning one permission back on are open. */
+    private var turningOn = false
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge(SystemBarStyle.dark(android.graphics.Color.TRANSPARENT))
@@ -27,7 +30,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             SipTheme {
                 key(opens) {
-                    SipRoot(celebrate = intent.getBooleanExtra(EXTRA_CELEBRATE, false))
+                    SipRoot(celebrate = intent.getBooleanExtra(EXTRA_CELEBRATE, false), onTurningOn = { turningOn = it })
                 }
             }
         }
@@ -36,9 +39,10 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        // Tapping Sip's icon carries on where it was, such as partway through turning a permission on, and so does
-        // anything during the first run. Only a tapped notification asks for another screen.
-        if (sip.settings.onboarded && intent.action != Intent.ACTION_MAIN) opens += 1
+        // The first run carries on where it was. So do a permission's steps when Sip's icon is tapped, since that's one
+        // way back from Android's settings.
+        val backToSteps = turningOn && intent.action == Intent.ACTION_MAIN
+        if (sip.settings.onboarded && !backToSteps) opens += 1
     }
 
     companion object {

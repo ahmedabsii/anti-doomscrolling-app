@@ -45,6 +45,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -135,7 +136,7 @@ private sealed interface Route {
 }
 
 @Composable
-fun SipRoot(celebrate: Boolean) {
+fun SipRoot(celebrate: Boolean, onTurningOn: (Boolean) -> Unit) {
     val app = LocalContext.current.sip
     val settings = app.settings
     var appSound by remember { mutableStateOf(settings.appSound) }
@@ -167,8 +168,13 @@ fun SipRoot(celebrate: Boolean) {
             },
         )
     }
+    // The closing card sends people off to one of their apps, so it isn't there again when they come back.
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) {
+        if (tour?.step == Spotlight.READY && settings.onboarded) tour = null
+    }
     // A permission being turned back on, over the tab that asked. It's kept if Android closes Sip while its settings are open.
     var turningOn by rememberSaveable { mutableStateOf<Need?>(null) }
+    SideEffect { onTurningOn(turningOn != null) }
     turningOn?.let { need ->
         SetupScreen(only = need) { turningOn = null }
         return
