@@ -6,6 +6,10 @@
 
 **Category:** Productivity. **Contains ads:** No. **Price:** Free.
 
+**Screenshots must show:**
+- The idea that sets Sip apart: short sessions with real rests between them, not a lockout.
+- Instagram chats staying open while the feed rests, with the "Back to chats" button on the cover screen. Use made-up chats.
+
 **Full description** (4000 max):
 
 Social media in sips, not binges.
@@ -36,6 +40,6 @@ PRIVATE
 • No internet access: your data stays on your phone
 
 ACCESSIBILITY SERVICE
-Sip uses Android's Accessibility service to see which app is open, time your sessions, and cover an app when its time is up. It can also close a grouped app's floating window during a cooldown. In Instagram, it checks which screen is open so your chats can stay available. Sip never reads or saves your messages, and sends nothing off your phone. It asks for your agreement first, and you can turn it off at any time.
+Sip uses Android's Accessibility service to know which app is open, time your sessions, and block an app when its time is up. It can also close a grouped app's floating window during a cooldown. In Instagram, it checks which screen is open so your chats can stay available. Sip never reads or saves your messages, and sends nothing off your phone. It asks for your agreement first, and you can turn it off at any time.
 
 Instagram is a trademark of its owner. Sip is not affiliated with it.

@@ -44,6 +44,18 @@ _Avoid_: Skip, override
 A day of clearly less use than the person's own recent usual.
 _Avoid_: Goal, achievement
 
+**Intro**:
+The short opening pages that say what Sip is and why it exists.
+_Avoid_: Landing page, onboarding
+
+**Setup**:
+Granting the permissions Sip needs to work.
+_Avoid_: Onboarding, configuration
+
+**Tour**:
+The spotlights that guide a person through using Sip for the first time.
+_Avoid_: Tutorial, walkthrough, coach marks
+
 **Tester**:
 A person invited to use Sip before its public release.
 _Avoid_: User, for anyone taking part in the closed test
