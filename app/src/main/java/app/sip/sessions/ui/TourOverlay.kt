@@ -149,15 +149,9 @@ internal class TourState(start: Spotlight) {
         step = next
     }
 
-    /** Moves on from a step that ends with a button or a tap anywhere. The others end by using what's lit. */
+    /** Moves on once this step's card has arrived. */
     fun next() {
-        if (!live) return
-        when (step) {
-            Spotlight.TIMES -> moveTo(Spotlight.APPS)
-            Spotlight.APPS -> moveTo(Spotlight.SAVE)
-            Spotlight.GROUP -> moveTo(Spotlight.READY)
-            Spotlight.CREATE, Spotlight.SAVE, Spotlight.READY -> Unit
-        }
+        if (live) step.next?.let(::moveTo)
     }
 
     /** The group on Home is only for looking at, so there even a tap on it moves on. */

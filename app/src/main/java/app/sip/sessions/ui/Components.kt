@@ -9,17 +9,21 @@ import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.darkColorScheme
@@ -46,6 +50,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.progressBarRangeInfo
@@ -55,6 +60,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -304,6 +310,52 @@ fun Pill(label: String, modifier: Modifier = Modifier, enabled: Boolean = true, 
         Text(label, color = SipColors.Text, style = SipType.Title, textAlign = TextAlign.Center)
     }
 }
+
+/**
+ * The words of a page with a way on below them. With large text on a small phone they scroll, so what's below is never
+ * pushed out.
+ */
+@Composable
+internal fun ColumnScope.ScrollingWords(
+    arrangement: Arrangement.Vertical = Arrangement.Top,
+    ends: Dp = 0.dp,
+    words: @Composable ColumnScope.() -> Unit,
+) {
+    BoxWithConstraints(Modifier.weight(1f)) {
+        Column(
+            Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).heightIn(min = maxHeight).padding(vertical = ends),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = arrangement,
+            content = words,
+        )
+    }
+}
+
+/** Shows how far along the intro or tour is, with the current one drawn longer. [name] is what each dot stands for. */
+@Composable
+internal fun PageDots(
+    current: Int,
+    count: Int,
+    name: String,
+    modifier: Modifier = Modifier,
+    on: Color = SipColors.Sand,
+    off: Color = SipColors.Line,
+) {
+    Row(
+        modifier.clearAndSetSemantics { contentDescription = "$name ${current + 1} of $count" },
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        repeat(count) { index ->
+            Box(
+                Modifier.size(if (index == current) 16.dp else 6.dp, 6.dp).clip(CircleShape)
+                    .background(if (index == current) on else off),
+            )
+        }
+    }
+}
+
+/** Evens out the lines, so a centred sentence never leaves one word alone at its end. */
+internal fun TextStyle.balanced(): TextStyle = copy(lineBreak = LineBreak.Heading)
 
 @Composable
 fun SwipeUpHint(text: String, modifier: Modifier = Modifier) {

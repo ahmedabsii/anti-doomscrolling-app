@@ -22,7 +22,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -126,8 +125,10 @@ internal class Asking(
     val lost: String,
     /** What was just turned on. */
     val nowOn: String,
-    /** What Sip needs it for, to finish "Sip needs this ...". */
-    val neededTo: String,
+    /** Finishes the sentence that starts "Sip needs" and its name, for someone who said "Not now". */
+    val reason: String,
+    /** What it does, under its name in Settings. */
+    val purpose: String,
     /** Home's card when it's off, and what goes wrong until it's on. */
     val nowOff: String,
     val without: String,
@@ -149,7 +150,8 @@ internal val Need.asking: Asking
             ),
             lost = "Can’t find Sip? Scroll to the bottom of the Accessibility page.",
             nowOn = "Sip is on",
-            neededTo = "to know which app is open. It can’t time your sessions without it.",
+            reason = "to know which app is open. It can’t time your sessions without it.",
+            purpose = "Lets Sip know which app is open, and block it when time is up.",
             nowOff = "Accessibility is off",
             without = "Sip can’t time your sessions or block your apps.",
         )
@@ -169,7 +171,8 @@ internal val Need.asking: Asking
                 "The switch may be called “Allow notifications” or “Show notifications”."
             },
             nowOn = "Notifications are on",
-            neededTo = "to tell you when your rest is over, and to warn you before longer sessions end.",
+            reason = "to tell you when your rest is over, and to warn you before longer sessions end.",
+            purpose = "For “2 minutes left”, and when a cooldown is over.",
             nowOff = "Notifications are off",
             without = "Your session ends with no warning, and you won’t know when your rest is over.",
         )
@@ -191,7 +194,8 @@ internal val Need.asking: Asking
             lost = "Long list? It’s in alphabetical order, so look under S. If the words are different, pick the choice " +
                 "that doesn’t limit Sip’s battery use.",
             nowOn = "Sip can run in the background",
-            neededTo = "so your phone doesn’t close it in the middle of a session.",
+            reason = "so your phone doesn’t close it in the middle of a session.",
+            purpose = "Stops your phone closing Sip to save battery.",
             nowOff = "Run in the background is off",
             without = "Sip can fall asleep in the middle of your session.",
         )
@@ -209,7 +213,8 @@ internal val Need.asking: Asking
             lost = "Long list? It’s in alphabetical order, so look under S. Your phone may call this “Display over " +
                 "other apps” or “Appear on top”.",
             nowOn = "Sip can show your rest screen",
-            neededTo = "to show your rest screen the moment a session ends.",
+            reason = "to show your rest screen the moment a session ends.",
+            purpose = "Lets your rest screen appear the moment a session ends.",
             nowOff = "Show over other apps is off",
             without = "Your rest screen may not appear when your session ends.",
         )
@@ -546,16 +551,10 @@ private fun SorryPage(need: Need, onTurnOn: () -> Unit) {
         Modifier.fillMaxSize().systemBarsPadding().settling().padding(horizontal = 30.dp).semantics { paneTitle = title },
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        BoxWithConstraints(Modifier.weight(1f)) {
-            Column(
-                Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).heightIn(min = maxHeight).padding(vertical = 24.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(14.dp, Alignment.CenterVertically),
-            ) {
-                Text(title, Modifier.rise(0).semantics { heading() }, color = SipColors.Text, style = SipType.Headline, textAlign = TextAlign.Center)
-                SorryLine("Sip needs “${asking.name}” ${asking.neededTo}", 1)
-                SorryLine("Everything Sip keeps stays on your phone.", 2)
-            }
+        ScrollingWords(Arrangement.spacedBy(14.dp, Alignment.CenterVertically), ends = 24.dp) {
+            Text(title, Modifier.rise(0).semantics { heading() }, color = SipColors.Text, style = SipType.Headline, textAlign = TextAlign.Center)
+            SorryLine("Sip needs “${asking.name}” ${asking.reason}", 1)
+            SorryLine("Everything Sip keeps stays on your phone.", 2)
         }
         Pill("Turn it on", Modifier.rise(3), onClick = onTurnOn)
         Text(

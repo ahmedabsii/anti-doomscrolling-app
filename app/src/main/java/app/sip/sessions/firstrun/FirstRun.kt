@@ -6,8 +6,20 @@ enum class Need { BLOCKING, NOTIFICATIONS, BACKGROUND, OVERLAY }
 /** Where someone is between opening Sip for the first time and using it normally. */
 enum class FirstRunStep { INTRO, SETUP, TOUR, OVER }
 
-/** What the tour lights up, one after another. */
-enum class Spotlight { CREATE, TIMES, APPS, SAVE, GROUP, READY }
+/** What the tour lights up, one after another. Those [inEditor] are where a group is made, and the rest are on Home. */
+enum class Spotlight(val inEditor: Boolean) {
+    CREATE(false),
+    TIMES(true),
+    APPS(true),
+    SAVE(true),
+    GROUP(false),
+    READY(false);
+
+    val next: Spotlight? get() = entries.getOrNull(ordinal + 1)
+
+    /** Where Back leads. On Home it leaves Sip instead, and a saved group is never made again. */
+    val previous: Spotlight? get() = if (inEditor) entries[ordinal - 1] else null
+}
 
 /** Where someone picks up when Sip opens, with no Android code. */
 object FirstRunRules {

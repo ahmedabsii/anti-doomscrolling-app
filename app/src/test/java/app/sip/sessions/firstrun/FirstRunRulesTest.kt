@@ -75,4 +75,31 @@ class FirstRunRulesTest {
     fun `someone who already saved a group is shown it, and doesn't make it twice`() {
         assertEquals(Spotlight.GROUP, FirstRunRules.tourStart(hasGroup = true))
     }
+
+    @Test
+    fun `the tour goes from the plus button to the closing card, one thing at a time`() {
+        val order = generateSequence(Spotlight.CREATE) { it.next }.toList()
+        assertEquals(
+            listOf(Spotlight.CREATE, Spotlight.TIMES, Spotlight.APPS, Spotlight.SAVE, Spotlight.GROUP, Spotlight.READY),
+            order,
+        )
+    }
+
+    @Test
+    fun `Back goes one spotlight back while making the group`() {
+        assertEquals(Spotlight.APPS, Spotlight.SAVE.previous)
+        assertEquals(Spotlight.TIMES, Spotlight.APPS.previous)
+        assertEquals(Spotlight.CREATE, Spotlight.TIMES.previous)
+    }
+
+    @Test
+    fun `Back never returns to making a group that's already saved`() {
+        assertNull(Spotlight.GROUP.previous)
+        assertNull(Spotlight.READY.previous)
+    }
+
+    @Test
+    fun `times, apps and saving are in the editor, and the rest on Home`() {
+        assertEquals(listOf(Spotlight.TIMES, Spotlight.APPS, Spotlight.SAVE), Spotlight.entries.filter { it.inEditor })
+    }
 }

@@ -156,9 +156,9 @@ fun SipRoot(celebrate: Boolean, onTurningOn: (Boolean) -> Unit) {
             tipPassed = settings.autoLaunchPassed,
         )
         mutableStateOf<Route>(
-            when (tour?.step) {
-                Spotlight.TIMES, Spotlight.APPS, Spotlight.SAVE -> Route.Editor(null)
-                Spotlight.CREATE, Spotlight.GROUP, Spotlight.READY -> Route.Main()
+            when (tour?.step?.inEditor) {
+                true -> Route.Editor(null)
+                false -> Route.Main()
                 null -> when (step) {
                     FirstRunStep.INTRO -> Route.Intro(replay = false)
                     FirstRunStep.SETUP -> Route.Setup
@@ -196,14 +196,8 @@ fun SipRoot(celebrate: Boolean, onTurningOn: (Boolean) -> Unit) {
                     Tab.GROUPS -> HomeScreen(
                         tour = touring,
                         onOpenGroup = {
-                            when {
-                                touring == null -> route = Route.Editor(it)
-                                touring.step != Spotlight.CREATE -> touring.next()
-                                touring.live -> {
-                                    touring.moveTo(Spotlight.TIMES)
-                                    route = Route.Editor(null)
-                                }
-                            }
+                            touring?.next()
+                            if (touring == null) route = Route.Editor(it) else if (touring.step.inEditor) route = Route.Editor(null)
                         },
                         // The tour never leaves for another tab, even by a screen reader or a keyboard.
                         onProgress = { if (touring == null) route = Route.Main(Tab.PROGRESS) },
@@ -233,11 +227,8 @@ fun SipRoot(celebrate: Boolean, onTurningOn: (Boolean) -> Unit) {
                     route = Route.Main()
                 }
                 BackHandler {
-                    when (touring?.step) {
-                        Spotlight.APPS -> touring.moveTo(Spotlight.TIMES)
-                        Spotlight.SAVE -> touring.moveTo(Spotlight.APPS)
-                        else -> leave()
-                    }
+                    val before = touring?.step?.previous
+                    if (before?.inEditor == true) touring.moveTo(before) else leave()
                 }
                 GroupEditorScreen(current.groupId, touring, leave)
             }
@@ -1089,13 +1080,7 @@ private fun SettingsScreen(
 private data class Permission(val need: Need?, val title: String, val detail: String, val on: Boolean?)
 
 private fun permissionsOf(context: Context): List<Permission> = Need.entries.map { need ->
-    val detail = when (need) {
-        Need.BLOCKING -> "Lets Sip know which app is open, and block it when time is up."
-        Need.NOTIFICATIONS -> "For \u201c2 minutes left\u201d, and when a cooldown is over."
-        Need.BACKGROUND -> "Stops your phone closing Sip to save battery."
-        Need.OVERLAY -> "Lets your rest screen appear the moment a session ends."
-    }
-    Permission(need, need.asking.name, detail, need.isOn(context))
+    Permission(need, need.asking.name, need.asking.purpose, need.isOn(context))
 } + Permission(
     need = null,
     title = "Auto launch",

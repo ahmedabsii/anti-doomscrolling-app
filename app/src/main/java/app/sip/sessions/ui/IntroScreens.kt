@@ -24,7 +24,6 @@ import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -33,15 +32,12 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -70,9 +66,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -196,21 +190,15 @@ internal fun IntroScreen(replay: Boolean, onSessionEnd: () -> Unit, onDone: () -
                 Modifier.fillMaxSize().systemBarsPadding().padding(horizontal = 30.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                // With large text on a small phone the words scroll, so the way on below them is never pushed out.
-                BoxWithConstraints(Modifier.weight(1f)) {
-                    Column(
-                        Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).heightIn(min = maxHeight),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                    ) {
-                        when (pages[shown]) {
-                            IntroPage.NAME -> NamePage()
-                            IntroPage.MISSION -> MissionPage()
-                            IntroPage.IDEA -> IdeaPage {
-                                if (!sessionEnded) onSessionEnd()
-                                sessionEnded = true
-                            }
-                            IntroPage.CHATS -> ChatsPage()
+                ScrollingWords {
+                    when (pages[shown]) {
+                        IntroPage.NAME -> NamePage()
+                        IntroPage.MISSION -> MissionPage()
+                        IntroPage.IDEA -> IdeaPage {
+                            if (!sessionEnded) onSessionEnd()
+                            sessionEnded = true
                         }
+                        IntroPage.CHATS -> ChatsPage()
                     }
                 }
                 Spacer(Modifier.height(14.dp))
@@ -290,9 +278,6 @@ private fun IntroLine(text: String, order: Int) = Text(
     style = SipType.Body.balanced(),
     textAlign = TextAlign.Center,
 )
-
-/** Evens out the lines, so a centred sentence never leaves one word alone at its end. */
-internal fun TextStyle.balanced(): TextStyle = copy(lineBreak = LineBreak.Heading)
 
 /** A session that drains, then a cooldown that fills back up, on a loop. [onSessionEnd] is told the first time it drains. */
 @Composable
@@ -409,29 +394,6 @@ private fun TypingBubble() {
     ) {
         repeat(3) { dot ->
             Box(Modifier.size(7.dp).graphicsLayer { alpha = if (beat.toInt() == dot) 1f else 0.4f }.clip(CircleShape).background(SipColors.Mist))
-        }
-    }
-}
-
-/** Shows how far along the intro or tour is, with the current one drawn longer. [name] is what each dot stands for. */
-@Composable
-internal fun PageDots(
-    current: Int,
-    count: Int,
-    name: String,
-    modifier: Modifier = Modifier,
-    on: Color = SipColors.Sand,
-    off: Color = SipColors.Line,
-) {
-    Row(
-        modifier.clearAndSetSemantics { contentDescription = "$name ${current + 1} of $count" },
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        repeat(count) { index ->
-            Box(
-                Modifier.size(if (index == current) 16.dp else 6.dp, 6.dp).clip(CircleShape)
-                    .background(if (index == current) on else off),
-            )
         }
     }
 }
