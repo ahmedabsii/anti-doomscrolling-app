@@ -42,6 +42,13 @@ import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.setProgress
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -51,6 +58,7 @@ import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import app.sip.sessions.sip
 import kotlin.math.round
+import kotlin.math.roundToInt
 
 /** The only colours in the app: one sea family and one warm accent, used sparingly. */
 object SipColors {
@@ -229,7 +237,9 @@ fun SipIcon(glyph: Glyph, color: Color, size: Dp = 24.dp, modifier: Modifier = M
 
 @Composable
 fun SipSlider(
+    label: String,
     value: Float,
+    valueText: String,
     range: ClosedFloatingPointRange<Float>,
     step: Float,
     enabled: Boolean = true,
@@ -238,12 +248,24 @@ fun SipSlider(
 ) {
     val latest by rememberUpdatedState(onChange)
     val span = range.endInclusive - range.start
-    fun pick(x: Float, width: Int) {
-        val raw = range.start + (x / width).coerceIn(0f, 1f) * span
-        latest((round(raw / step) * step).coerceIn(range))
-    }
+    fun pick(raw: Float) = latest((round(raw / step) * step).coerceIn(range))
+    fun pick(x: Float, width: Int) = pick(range.start + (x / width).coerceIn(0f, 1f) * span)
     Canvas(
         Modifier.fillMaxWidth().height(36.dp)
+            .semantics {
+                contentDescription = label
+                stateDescription = valueText
+                // The steps between the two ends, so a screen reader moves one step at a time.
+                progressBarRangeInfo = ProgressBarRangeInfo(value, range, (span / step).roundToInt() - 1)
+                if (enabled) {
+                    setProgress {
+                        pick(it)
+                        true
+                    }
+                } else {
+                    disabled()
+                }
+            }
             .pointerInput(enabled) {
                 if (enabled) detectTapGestures { pick(it.x, size.width) }
             }
