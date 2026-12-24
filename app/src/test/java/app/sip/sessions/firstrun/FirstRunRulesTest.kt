@@ -65,4 +65,14 @@ class FirstRunRulesTest {
     fun `with every permission on, none is named`() {
         assertNull(missingWith(Need.BLOCKING, Need.NOTIFICATIONS, Need.BACKGROUND, Need.OVERLAY))
     }
+
+    @Test
+    fun `the tour starts at the plus button when there is no group yet`() {
+        assertEquals(Spotlight.CREATE, FirstRunRules.tourStart(hasGroup = false))
+    }
+
+    @Test
+    fun `someone who already saved a group is shown it, and doesn't make it twice`() {
+        assertEquals(Spotlight.GROUP, FirstRunRules.tourStart(hasGroup = true))
+    }
 }

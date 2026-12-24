@@ -30,6 +30,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
@@ -137,8 +138,8 @@ fun Divider() {
 }
 
 @Composable
-fun StatStrip(stats: List<Pair<String, String>>) {
-    PaperCard(Modifier.fillMaxWidth()) {
+fun StatStrip(stats: List<Pair<String, String>>, modifier: Modifier = Modifier) {
+    PaperCard(modifier.fillMaxWidth()) {
         Row(Modifier.fillMaxWidth().padding(vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
             stats.forEachIndexed { index, (label, value) ->
                 if (index > 0) Box(Modifier.size(0.5.dp, 32.dp).background(SipColors.Line))
@@ -292,12 +293,12 @@ fun SipSlider(
     }
 }
 
-/** The one filled button of a page in the first run. */
+/** The one filled button of a page or card in the first run. */
 @Composable
-fun Pill(label: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
+fun Pill(label: String, modifier: Modifier = Modifier, enabled: Boolean = true, sides: Dp = 32.dp, onClick: () -> Unit) {
     Box(
-        modifier.clip(CircleShape).background(SipColors.Sea).clickable(role = Role.Button, onClick = onClick)
-            .padding(horizontal = 32.dp, vertical = 14.dp),
+        modifier.alpha(if (enabled) 1f else 0.35f).clip(CircleShape).background(SipColors.Sea).clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .padding(horizontal = sides, vertical = 14.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(label, color = SipColors.Text, style = SipType.Title, textAlign = TextAlign.Center)

@@ -1,5 +1,6 @@
 package app.sip.sessions.ui
 
+import android.animation.ValueAnimator
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.LinearEasing
@@ -28,13 +29,13 @@ private val RiseEasing = CubicBezierEasing(0.25f, 0.6f, 0.3f, 1f)
 
 /**
  * Comes up from below as it clears, then lands with a small swell. Things on a page rise one after another by
- * their [order]. A phone with animations off shows them at once.
+ * their [order], once [ready]. A phone with animations off shows them at once.
  */
 @Composable
-internal fun Modifier.rise(order: Int): Modifier {
+internal fun Modifier.rise(order: Int, ready: Boolean = true): Modifier {
     val progress = remember { Animatable(0f) }
-    LaunchedEffect(Unit) {
-        progress.animateTo(1f, tween(RISE_MS, (RISE_START_MS + order * RISE_STEP_MS).toInt(), LinearEasing))
+    LaunchedEffect(ready) {
+        if (ready) progress.animateTo(1f, tween(RISE_MS, (RISE_START_MS + order * RISE_STEP_MS).toInt(), LinearEasing))
     }
     return graphicsLayer {
         val at = progress.value
@@ -51,6 +52,9 @@ internal fun Modifier.rise(order: Int): Modifier {
         scaleY = scaleX
     }
 }
+
+/** Whether the phone has animations switched off, so what they would show needs saying another way. */
+internal fun animationsOff(): Boolean = !ValueAnimator.areAnimatorsEnabled()
 
 /** Ignores touches while a page arrives, so a double tap can't answer something nobody has seen yet. */
 @Composable

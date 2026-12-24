@@ -6,6 +6,9 @@ enum class Need { BLOCKING, NOTIFICATIONS, BACKGROUND, OVERLAY }
 /** Where someone is between opening Sip for the first time and using it normally. */
 enum class FirstRunStep { INTRO, SETUP, TOUR, OVER }
 
+/** What the tour lights up, one after another. */
+enum class Spotlight { CREATE, TIMES, APPS, SAVE, GROUP, READY }
+
 /** Where someone picks up when Sip opens, with no Android code. */
 object FirstRunRules {
 
@@ -19,6 +22,9 @@ object FirstRunRules {
         missing || !tipPassed -> FirstRunStep.SETUP
         else -> FirstRunStep.TOUR
     }
+
+    /** The tour begins at the + button, unless their first group is already saved. Then it carries on from there. */
+    fun tourStart(hasGroup: Boolean): Spotlight = if (hasGroup) Spotlight.GROUP else Spotlight.CREATE
 
     /** The one to ask for next, or to name on Home when several are off. */
     fun firstMissing(isOn: (Need) -> Boolean): Need? = Need.entries.firstOrNull { !isOn(it) }

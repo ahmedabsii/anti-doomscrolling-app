@@ -1,6 +1,5 @@
 package app.sip.sessions.ui
 
-import android.animation.ValueAnimator
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.EnterTransition
@@ -215,11 +214,11 @@ internal fun IntroScreen(replay: Boolean, onSessionEnd: () -> Unit, onDone: () -
                     }
                 }
                 Spacer(Modifier.height(14.dp))
-                PageDots(shown, pages.size)
+                PageDots(shown, pages.size, "Page", Modifier.padding(bottom = 14.dp))
                 if (shown < last) {
                     SwipeUpHint("Tap or swipe up")
                 } else {
-                    Pill(if (replay) "Done" else "Set up Sip", Modifier.settling().rise(3), onDone)
+                    Pill(if (replay) "Done" else "Set up Sip", Modifier.settling().rise(3), onClick = onDone)
                     Spacer(Modifier.height(24.dp))
                 }
             }
@@ -299,7 +298,7 @@ internal fun TextStyle.balanced(): TextStyle = copy(lineBreak = LineBreak.Headin
 @Composable
 private fun TideDemo(modifier: Modifier, onSessionEnd: () -> Unit) {
     // With animations off, one still picture names both halves.
-    val still = remember { !ValueAnimator.areAnimatorsEnabled() }
+    val still = remember { animationsOff() }
     val cycle = remember { Animatable(if (still) 0.2f else 0f) }
     LaunchedEffect(Unit) {
         if (still) return@LaunchedEffect
@@ -414,17 +413,24 @@ private fun TypingBubble() {
     }
 }
 
-/** Shows how far along the intro is, with the current page drawn longer. */
+/** Shows how far along the intro or tour is, with the current one drawn longer. [name] is what each dot stands for. */
 @Composable
-private fun PageDots(current: Int, count: Int) {
+internal fun PageDots(
+    current: Int,
+    count: Int,
+    name: String,
+    modifier: Modifier = Modifier,
+    on: Color = SipColors.Sand,
+    off: Color = SipColors.Line,
+) {
     Row(
-        Modifier.padding(bottom = 14.dp).clearAndSetSemantics { contentDescription = "Page ${current + 1} of $count" },
+        modifier.clearAndSetSemantics { contentDescription = "$name ${current + 1} of $count" },
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         repeat(count) { index ->
             Box(
                 Modifier.size(if (index == current) 16.dp else 6.dp, 6.dp).clip(CircleShape)
-                    .background(if (index == current) SipColors.Sand else SipColors.Line),
+                    .background(if (index == current) on else off),
             )
         }
     }

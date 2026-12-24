@@ -53,8 +53,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableStateSetOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.retain.retain
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -73,6 +75,7 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalWindowInfo
@@ -102,6 +105,7 @@ import app.sip.sessions.data.InstalledApp
 import app.sip.sessions.firstrun.FirstRunRules
 import app.sip.sessions.firstrun.FirstRunStep
 import app.sip.sessions.firstrun.Need
+import app.sip.sessions.firstrun.Spotlight
 import app.sip.sessions.progress.ProgressRules
 import app.sip.sessions.session.GroupState
 import app.sip.sessions.sip
@@ -136,6 +140,13 @@ fun SipRoot(celebrate: Boolean) {
     val settings = app.settings
     var appSound by remember { mutableStateOf(settings.appSound) }
     val sound = appSound(appSound)
+    // Kept when Android rebuilds the screen, such as for a new text size, but not when it closes Sip.
+    var tour by retain { mutableStateOf<TourState?>(null) }
+    fun tourStart() = FirstRunRules.tourStart(hasGroup = app.store.groups().isNotEmpty())
+    fun startTour(): Route {
+        tour = TourState(tourStart())
+        return Route.Main()
+    }
     var route by remember {
         val step = FirstRunRules.step(
             over = settings.onboarded,
@@ -144,12 +155,15 @@ fun SipRoot(celebrate: Boolean) {
             tipPassed = settings.autoLaunchPassed,
         )
         mutableStateOf<Route>(
-            when (step) {
-                FirstRunStep.INTRO -> Route.Intro(replay = false)
-                FirstRunStep.SETUP -> Route.Setup
-                // Until there is a tour, making a first group takes its place.
-                FirstRunStep.TOUR -> Route.Editor(null)
-                FirstRunStep.OVER -> if (celebrate) Route.Celebrate else Route.Main()
+            when (tour?.step) {
+                Spotlight.TIMES, Spotlight.APPS, Spotlight.SAVE -> Route.Editor(null)
+                Spotlight.CREATE, Spotlight.GROUP, Spotlight.READY -> Route.Main()
+                null -> when (step) {
+                    FirstRunStep.INTRO -> Route.Intro(replay = false)
+                    FirstRunStep.SETUP -> Route.Setup
+                    FirstRunStep.TOUR -> startTour()
+                    FirstRunStep.OVER -> if (celebrate) Route.Celebrate else Route.Main()
+                }
             },
         )
     }
@@ -159,51 +173,85 @@ fun SipRoot(celebrate: Boolean) {
         SetupScreen(only = need) { turningOn = null }
         return
     }
-    when (val current = route) {
-        is Route.Intro -> IntroScreen(current.replay, onSessionEnd = { sound.ring(R.raw.chime_warning) }) {
-            if (current.replay) {
-                route = Route.Main(Tab.SETTINGS)
-            } else {
-                settings.introFinished = true
-                route = Route.Setup
+    val touring = tour
+    Box(if (touring == null) Modifier.fillMaxSize() else Modifier.fillMaxSize().onlyInTheLight(touring)) {
+        when (val current = route) {
+            is Route.Intro -> IntroScreen(current.replay, onSessionEnd = { sound.ring(R.raw.chime_warning) }) {
+                if (current.replay) {
+                    route = Route.Main(Tab.SETTINGS)
+                } else {
+                    settings.introFinished = true
+                    route = Route.Setup
+                }
+            }
+            Route.Setup -> SetupScreen { route = startTour() }
+            is Route.Main -> {
+                when (current.tab) {
+                    Tab.GROUPS -> HomeScreen(
+                        tour = touring,
+                        onOpenGroup = {
+                            when {
+                                touring == null -> route = Route.Editor(it)
+                                touring.step != Spotlight.CREATE -> touring.next()
+                                touring.live -> {
+                                    touring.moveTo(Spotlight.TIMES)
+                                    route = Route.Editor(null)
+                                }
+                            }
+                        },
+                        // The tour never leaves for another tab, even by a screen reader or a keyboard.
+                        onProgress = { if (touring == null) route = Route.Main(Tab.PROGRESS) },
+                        onTurnOn = { turningOn = it },
+                        tabs = { selected -> if (touring == null) route = Route.Main(selected) },
+                    )
+                    Tab.PROGRESS -> ProgressScreen(
+                        onCelebrate = { route = Route.Celebrate },
+                        tabs = { selected -> route = Route.Main(selected) },
+                    )
+                    Tab.SETTINGS -> SettingsScreen(
+                        appSound = appSound,
+                        onAppSound = {
+                            appSound = it
+                            settings.appSound = it
+                        },
+                        onHowItWorks = { route = Route.Intro(replay = true) },
+                        onTurnOn = { turningOn = it },
+                        tabs = { selected -> route = Route.Main(selected) },
+                    )
+                }
+            }
+            is Route.Editor -> {
+                val leave = {
+                    // In the tour, saving lights up the new group, and going back lights the way in again.
+                    touring?.moveTo(tourStart())
+                    route = Route.Main()
+                }
+                BackHandler {
+                    when (touring?.step) {
+                        Spotlight.APPS -> touring.moveTo(Spotlight.TIMES)
+                        Spotlight.SAVE -> touring.moveTo(Spotlight.APPS)
+                        else -> leave()
+                    }
+                }
+                GroupEditorScreen(current.groupId, touring, leave)
+            }
+            Route.Celebrate -> {
+                BackHandler { route = Route.Main(Tab.PROGRESS) }
+                CelebrationScreen { route = Route.Main(Tab.PROGRESS) }
             }
         }
-        Route.Setup -> SetupScreen { route = Route.Editor(null) }
-        is Route.Main -> {
-            when (current.tab) {
-                Tab.GROUPS -> HomeScreen(
-                    onOpenGroup = { route = Route.Editor(it) },
-                    onProgress = { route = Route.Main(Tab.PROGRESS) },
-                    onTurnOn = { turningOn = it },
-                    tabs = { selected -> route = Route.Main(selected) },
-                )
-                Tab.PROGRESS -> ProgressScreen(
-                    onCelebrate = { route = Route.Celebrate },
-                    tabs = { selected -> route = Route.Main(selected) },
-                )
-                Tab.SETTINGS -> SettingsScreen(
-                    appSound = appSound,
-                    onAppSound = {
-                        appSound = it
-                        settings.appSound = it
-                    },
-                    onHowItWorks = { route = Route.Intro(replay = true) },
-                    onTurnOn = { turningOn = it },
-                    tabs = { selected -> route = Route.Main(selected) },
-                )
-            }
-        }
-        is Route.Editor -> {
-            val leave = {
-                if (!settings.onboarded) app.finishFirstRun()
-                route = Route.Main()
-            }
-            BackHandler(onBack = leave)
-            GroupEditorScreen(current.groupId, leave)
-        }
-        Route.Celebrate -> {
-            BackHandler { route = Route.Main(Tab.PROGRESS) }
-            CelebrationScreen { route = Route.Main(Tab.PROGRESS) }
+        if (touring != null) {
+            TourOverlay(
+                touring,
+                onReady = {
+                    // The closing card says to open an app, so the first run is over even if that's done straight from it.
+                    if (!settings.onboarded) {
+                        app.finishFirstRun()
+                        sound.ring(R.raw.chime_win)
+                    }
+                },
+                onFinish = { tour = null },
+            )
         }
     }
 }
@@ -294,20 +342,26 @@ private fun statusOf(group: Group, state: GroupState?, now: Long): GroupStatus {
 }
 
 @Composable
-private fun TabbedScreen(sea: Sea, tab: Tab, tabs: (Tab) -> Unit, body: @Composable (ScrollState) -> Unit) {
+private fun TabbedScreen(sea: Sea, tab: Tab, tabs: (Tab) -> Unit, barModifier: Modifier = Modifier, body: @Composable (ScrollState) -> Unit) {
     val scroll = rememberScrollState()
     PaperSea(sea) {
         Box(Modifier.fillMaxSize().systemBarsPadding()) {
             Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(start = 16.dp, end = 16.dp, bottom = TAB_BAR_SPACE)) {
                 body(scroll)
             }
-            SipTabBar(tab, tabs, Modifier.align(Alignment.BottomCenter).padding(start = 16.dp, end = 16.dp, bottom = 12.dp))
+            SipTabBar(tab, tabs, barModifier.align(Alignment.BottomCenter).padding(start = 16.dp, end = 16.dp, bottom = 12.dp))
         }
     }
 }
 
 @Composable
-private fun HomeScreen(onOpenGroup: (Long?) -> Unit, onProgress: () -> Unit, onTurnOn: (Need) -> Unit, tabs: (Tab) -> Unit) {
+private fun HomeScreen(
+    tour: TourState?,
+    onOpenGroup: (Long?) -> Unit,
+    onProgress: () -> Unit,
+    onTurnOn: (Need) -> Unit,
+    tabs: (Tab) -> Unit,
+) {
     val apps = LocalContext.current.sip.apps
     LaunchedEffect(Unit) { withContext(Dispatchers.Default) { apps.load() } }
     val context = LocalContext.current
@@ -330,15 +384,24 @@ private fun HomeScreen(onOpenGroup: (Long?) -> Unit, onProgress: () -> Unit, onT
     val windowHeight = LocalWindowInfo.current.containerSize.height
     val seaSpace = with(LocalDensity.current) { (windowHeight * MORNING_SEA_SHARE).toDp() }
 
-    TabbedScreen(Sea.MORNING, Tab.GROUPS, tabs) { scroll ->
+    TabbedScreen(Sea.MORNING, Tab.GROUPS, tabs, Modifier.onlyLitAt(tour)) { scroll ->
+        if (tour?.step == Spotlight.GROUP) {
+            // On a short screen the new group sits behind the tab bar until it's scrolled up.
+            LaunchedEffect(scroll.maxValue) { if (scroll.maxValue != Int.MAX_VALUE) scroll.scrollTo(scroll.maxValue) }
+        }
         Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("sip", color = SipColors.Text, style = SipType.Value, fontWeight = FontWeight.SemiBold)
             Spacer(Modifier.weight(1f))
-            Box(Modifier.size(44.dp).clickable { onOpenGroup(null) }, contentAlignment = Alignment.Center) {
+            Box(
+                Modifier.size(44.dp).tourTarget(tour, Spotlight.CREATE).onlyLitAt(tour, Spotlight.CREATE)
+                    .semantics { contentDescription = "New group" }.clickable(role = Role.Button) { onOpenGroup(null) },
+                contentAlignment = Alignment.Center,
+            ) {
                 SipIcon(Glyph.PLUS, SipColors.Text, 26.dp)
             }
         }
-        missing?.let { need ->
+        // The tour lights one thing at a time, so what's off waits until it ends.
+        missing?.takeIf { tour == null }?.let { need ->
             PaperCard(Modifier.fillMaxWidth().padding(top = 8.dp)) {
                 SettingRow(need.asking.nowOff, need.asking.without) { onTurnOn(need) }
             }
@@ -346,7 +409,7 @@ private fun HomeScreen(onOpenGroup: (Long?) -> Unit, onProgress: () -> Unit, onT
         Spacer(Modifier.height(seaSpace))
         // The number fades as scrolling carries it up over the waves, so the two never blur together.
         Column(
-            Modifier.fillMaxWidth().clickable(onClick = onProgress)
+            Modifier.fillMaxWidth().onlyLitAt(tour).clickable(onClick = onProgress)
                 .graphicsLayer { alpha = 1f - (scroll.value / FADE_OVER_SCROLL).coerceIn(0f, 1f) },
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
@@ -367,9 +430,10 @@ private fun HomeScreen(onOpenGroup: (Long?) -> Unit, onProgress: () -> Unit, onT
                 "Streak" to if (streak.current == 1) "1 day" else "${streak.current} days",
                 "Tokens" to app.emergencyTokensLeft().let { if (it == 0) "Used" else "$it left" },
             ),
+            Modifier.onlyLitAt(tour),
         )
         Spacer(Modifier.height(12.dp))
-        PaperCard(Modifier.fillMaxWidth()) {
+        PaperCard(Modifier.fillMaxWidth().tourTarget(tour, Spotlight.GROUP).onlyLitAt(tour, Spotlight.GROUP)) {
             if (groups.isEmpty()) {
                 SettingRow("Create your first group", "Pick apps that share one session timer.") { onOpenGroup(null) }
             }
@@ -396,28 +460,56 @@ private fun HomeScreen(onOpenGroup: (Long?) -> Unit, onProgress: () -> Unit, onT
     }
 }
 
+/** A group's name, times and apps while they're being chosen, starting from [group] if it's saved already. */
+internal class GroupDraft(group: Group? = null, name: String = group?.name.orEmpty()) {
+    var name by mutableStateOf(name)
+    var sessionMinutes by mutableStateOf(((group?.sessionMs ?: (RECOMMENDED_SESSION_MIN * MINUTE_MS)) / MINUTE_MS).toFloat())
+    var cooldownMinutes by mutableStateOf(((group?.cooldownMs ?: (RECOMMENDED_COOLDOWN_MIN * MINUTE_MS)) / MINUTE_MS).toFloat())
+    val picked = mutableStateSetOf<String>().apply { addAll(group?.packages.orEmpty()) }
+}
+
 @Composable
-private fun GroupEditorScreen(groupId: Long?, onDone: () -> Unit) {
+private fun GroupEditorScreen(groupId: Long?, tour: TourState?, onDone: () -> Unit) {
     val app = LocalContext.current.sip
     val existing = remember(groupId) { groupId?.let(app.store::group) }
     val allApps by produceState(app.apps.known) { value = withContext(Dispatchers.Default) { app.apps.load() } }
-    var name by remember { mutableStateOf(existing?.name ?: "") }
-    var sessionMinutes by remember { mutableStateOf(((existing?.sessionMs ?: (RECOMMENDED_SESSION_MIN * MINUTE_MS)) / MINUTE_MS).toFloat()) }
-    var cooldownMinutes by remember { mutableStateOf(((existing?.cooldownMs ?: (RECOMMENDED_COOLDOWN_MIN * MINUTE_MS)) / MINUTE_MS).toFloat()) }
+    val draft = remember { tour?.draft ?: GroupDraft(existing) }
+    var name by draft::name
+    var sessionMinutes by draft::sessionMinutes
+    var cooldownMinutes by draft::cooldownMinutes
+    val picked = draft.picked
     var sound by remember { mutableStateOf(existing?.sound ?: CooldownSoundChoice.ZEN) }
     var keepChats by remember { mutableStateOf(existing?.keepChatsFree ?: true) }
     var query by remember { mutableStateOf("") }
-    val picked = remember { mutableStateSetOf<String>().apply { addAll(existing?.packages.orEmpty()) } }
     val state = remember(groupId) { groupId?.let { app.store.states()[it] } }
     val locked = (state?.cooldownEndsAt ?: 0) > app.stableNow()
     val canSave = !locked && name.isNotBlank() && picked.isNotEmpty()
     val shown = remember(allApps, query) { AppSections.of(allApps, query) }
     val list = rememberLazyGridState()
+    // In the tour, choosing times and picking apps each get the list to themselves, and it ends above the card.
+    val timing = tour?.step == Spotlight.TIMES
+    val picking = tour?.step == Spotlight.APPS
+    val underList = if (tour != null && (timing || picking)) with(LocalDensity.current) { tour.cardHeight.toDp() } + ROOM_AROUND_CARD else 0.dp
+    val searchItem = if (picking) 0 else SEARCH_ITEM
+    if (tour != null) {
+        val focus = LocalFocusManager.current
+        LaunchedEffect(tour.step) {
+            focus.clearFocus()
+            query = ""
+            list.scrollToItem(0)
+        }
+        LaunchedEffect(timing, underList) {
+            if (!timing) return@LaunchedEffect
+            // With large text on a small phone the times don't all fit, so they start from the top of their card.
+            withFrameNanos {}
+            list.scrollToItem(TIMES_ITEM)
+        }
+    }
 
     PaperSea(Sea.DUSK) {
         Column(Modifier.fillMaxSize().systemBarsPadding().imePadding()) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(44.dp).semantics { contentDescription = "Back" }.clickable(role = Role.Button, onClick = onDone), contentAlignment = Alignment.Center) {
+                Box(Modifier.size(44.dp).onlyLitAt(tour).semantics { contentDescription = "Back" }.clickable(role = Role.Button, onClick = onDone), contentAlignment = Alignment.Center) {
                     SipIcon(Glyph.BACK, SipColors.Text)
                 }
                 Text(
@@ -428,7 +520,8 @@ private fun GroupEditorScreen(groupId: Long?, onDone: () -> Unit) {
                     modifier = Modifier.weight(1f),
                 )
                 Box(
-                    Modifier.size(44.dp).semantics { contentDescription = "Save group" }.clickable(enabled = canSave, role = Role.Button) {
+                    Modifier.size(44.dp).tourTarget(tour, Spotlight.SAVE).onlyLitAt(tour, Spotlight.SAVE)
+                        .semantics { contentDescription = "Save group" }.clickable(enabled = canSave, role = Role.Button) {
                         app.store.saveGroup(
                             Group(
                                 id = groupId ?: 0,
@@ -449,40 +542,45 @@ private fun GroupEditorScreen(groupId: Long?, onDone: () -> Unit) {
             }
             LazyVerticalGrid(
                 columns = GridCells.Fixed(4),
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier.fillMaxSize().padding(bottom = underList).tourTarget(tour, Spotlight.APPS)
+                    .onlyLitAt(tour, Spotlight.TIMES, Spotlight.APPS),
                 state = list,
+                userScrollEnabled = tour == null || timing || picking,
                 contentPadding = androidx.compose.foundation.layout.PaddingValues(start = EDITOR_SIDE, end = EDITOR_SIDE, bottom = 28.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                item(span = { GridItemSpan(4) }) {
+                if (!picking) item(span = { GridItemSpan(4) }) {
                     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                         if (locked) {
                             Text("This group can't be changed until its cooldown ends.", color = SipColors.Sand, style = SipType.Caption)
                         }
-                        SipField(name, "Group name") { if (!locked) name = it }
-                        PaperCard(Modifier.fillMaxWidth()) {
-                            Column(Modifier.padding(horizontal = 18.dp, vertical = 14.dp)) {
-                                TimeSlider("Session", sessionMinutes, 1f..60f, 1f, RECOMMENDED_SESSION_MIN, locked) { sessionMinutes = it }
-                                Spacer(Modifier.height(8.dp))
-                                TimeSlider("Cooldown", cooldownMinutes, 5f..240f, 5f, RECOMMENDED_COOLDOWN_MIN, locked) { cooldownMinutes = it }
-                                // The engine refills a session after a break of twice the cooldown.
-                                Text(
-                                    "Your session resets after ${lengthInWords(cooldownMinutes.toInt() * 2)} away from these apps.",
-                                    color = SipColors.Muted,
-                                    style = SipType.Caption,
-                                )
-                            }
+                        Box(Modifier.onlyLitAt(tour)) { SipField(name, "Group name") { if (!locked) name = it } }
+                    }
+                }
+                if (!picking) item(span = { GridItemSpan(4) }) {
+                    PaperCard(Modifier.fillMaxWidth().tourTarget(tour, Spotlight.TIMES)) {
+                        Column(Modifier.padding(horizontal = 18.dp, vertical = 14.dp)) {
+                            TimeSlider("Session", sessionMinutes, 1f..60f, 1f, RECOMMENDED_SESSION_MIN, locked) { sessionMinutes = it }
+                            Spacer(Modifier.height(8.dp))
+                            TimeSlider("Cooldown", cooldownMinutes, 5f..240f, 5f, RECOMMENDED_COOLDOWN_MIN, locked) { cooldownMinutes = it }
+                            // The engine refills a session after a break of twice the cooldown.
+                            Text(
+                                "Your session resets after ${lengthInWords(cooldownMinutes.toInt() * 2)} away from these apps.",
+                                color = SipColors.Muted,
+                                style = SipType.Caption,
+                            )
                         }
                     }
                 }
+                if (timing) return@LazyVerticalGrid
                 // The search stays pinned at the top, so any app is a few letters away without scrolling.
                 stickyHeader(key = "search") {
                     Box(Modifier.edgeToEdge(EDITOR_SIDE).background(SEARCH_BAND).padding(start = EDITOR_SIDE, end = EDITOR_SIDE, top = 10.dp, bottom = 14.dp)) {
                         SipField(query, "Search all your apps") {
                             query = it
                             // Typing brings the first matches up under the search, wherever the list was.
-                            list.requestScrollToItem(SEARCH_ITEM)
+                            list.requestScrollToItem(searchItem)
                         }
                     }
                 }
@@ -502,7 +600,8 @@ private fun GroupEditorScreen(groupId: Long?, onDone: () -> Unit) {
                         }
                     }
                 }
-                item(span = { GridItemSpan(4) }) {
+                // The tour keeps to what a first group needs. These can be changed any time after it.
+                if (tour == null) item(span = { GridItemSpan(4) }) {
                     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                         PaperCard(Modifier.fillMaxWidth()) {
                             Row(Modifier.padding(horizontal = 18.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -541,8 +640,8 @@ private fun GroupEditorScreen(groupId: Long?, onDone: () -> Unit) {
 
 private val EDITOR_SIDE = 16.dp
 
-// The search comes after the name and times, which are one item.
-private const val SEARCH_ITEM = 1
+private const val TIMES_ITEM = 1
+private const val SEARCH_ITEM = 2
 
 // The sky's own shade, solid behind the search and fading at its foot, so apps slide softly under it.
 private val SEARCH_BAND = lerp(SipColors.Night, Color.Black, 0.4f).let {

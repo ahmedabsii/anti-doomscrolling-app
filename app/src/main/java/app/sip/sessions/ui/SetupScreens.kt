@@ -409,7 +409,7 @@ private fun SetupPageLayout(
             Modifier.fillMaxWidth().padding(horizontal = 22.dp).padding(top = 8.dp, bottom = 10.dp).rise(4),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Pill(button, Modifier.fillMaxWidth(), onButton)
+            Pill(button, Modifier.fillMaxWidth(), onClick = onButton)
             PlainButton(other, onOther)
         }
     }
@@ -557,7 +557,7 @@ private fun SorryPage(need: Need, onTurnOn: () -> Unit) {
                 SorryLine("Everything Sip keeps stays on your phone.", 2)
             }
         }
-        Pill("Turn it on", Modifier.rise(3), onTurnOn)
+        Pill("Turn it on", Modifier.rise(3), onClick = onTurnOn)
         Text(
             "Whenever you’re ready, we’ll be here.",
             Modifier.padding(top = 14.dp, bottom = 24.dp).rise(4),
