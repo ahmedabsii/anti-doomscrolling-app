@@ -1,8 +1,8 @@
 # Store listing
 
-**App name** (30 max): Sip: Social Media in Sips
+**App name** (30 max): Sip: Stop Endless Scrolling
 
-**Short description** (80 max): Short sessions, real rests. A calm way to stop doomscrolling.
+**Short description** (80 max): Feel addicted to social media? Sip helps you use it less and get your time back.
 
 **Category:** Productivity. **Contains ads:** No. **Price:** Free.
 
@@ -12,11 +12,9 @@
 
 **Full description** (4000 max):
 
-Social media in sips, not binges.
+You open Instagram for a minute, and an hour is gone. I was stuck like that too, so I built Sip.
 
-Feeds are built to never end. Sip gives them one.
-
-Put the apps that pull you in into a group and choose how long a session lasts. When it runs out, Sip blocks them behind a calm screen while they rest. Then a fresh session is ready for you.
+Pick the apps you get stuck in and choose how long you want to scroll. When that time is up, Sip blocks them behind a calm screen for a while, so you can put the phone down and get on with your day.
 
 HOW IT WORKS
 • Group apps under one shared session timer
