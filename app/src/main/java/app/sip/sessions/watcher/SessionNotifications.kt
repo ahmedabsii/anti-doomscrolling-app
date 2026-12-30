@@ -32,7 +32,7 @@ object SessionNotifications {
     // so they could play the wrong chime.
     private val OLD_CHANNELS = listOf(
         "sessions", "wins_quiet", "wins", "session_warning", "session_ready",
-        // Focus's channels, while it's parked. See parked/focus.
+        // From Focus, a feature Sip no longer has.
         "focus_goal", "focus_running", "daily_goal",
     )
     private const val WIN_ID = 1

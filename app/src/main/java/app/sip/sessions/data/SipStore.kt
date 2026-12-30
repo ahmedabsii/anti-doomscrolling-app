@@ -129,8 +129,8 @@ class SipStore(context: Context) : SQLiteOpenHelper(context, "sip.db", null, 7) 
     }
 
     /**
-     * Each stretch of Focus stopwatch time, split at midnight so every row belongs to one day. Focus is parked
-     * (see parked/focus), but its table stays: phones already have it, and any time saved in it is kept.
+     * Each stretch of Focus stopwatch time, split at midnight so every row belongs to one day. Sip no longer has
+     * Focus, but its table stays: phones already have it, and any time saved in it is kept.
      */
     private fun createFocusSessions(db: SQLiteDatabase) = db.execSQL(
         """CREATE TABLE focus_sessions(id INTEGER PRIMARY KEY AUTOINCREMENT, day INTEGER NOT NULL,
