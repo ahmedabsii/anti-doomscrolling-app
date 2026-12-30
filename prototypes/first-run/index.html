@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Sip first run prototype</title>
+<meta name="claude:search" content="Clickable phone prototype of the first run of Sip, an Android app for using social media in short sessions. You tap through four intro pages, permission setup and a spotlight tour that builds a first group, over an animated paper sea with calm sounds. Also called an onboarding or coach marks mock-up.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Roboto:wght@300;400;500;600&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<!-- PROTOTYPE, throwaway. Question: does Sip's first run feel calm, short and clear? State lives in memory only. -->
+<main>
+  <div id="phone">
+    <canvas id="sea" aria-hidden="true"></canvas>
+    <div id="screen" aria-live="polite"></div>
+    <div id="tour" hidden>
+      <div id="hole"></div>
+      <div id="ring"></div>
+      <div id="tip" role="dialog" aria-live="polite"></div>
+    </div>
+    <div id="android" hidden></div>
+  </div>
+  <button id="menuTab" aria-expanded="false" aria-controls="menu">Jump</button>
+  <aside id="menu">
+    <h1>Sip first run</h1>
+    <p>A prototype. Nothing is saved, and the Android settings pages are stand-ins.</p>
+    <nav id="jumps"></nav>
+    <div id="tools">
+      <button id="reopen">Close and reopen Sip</button>
+      <button id="mute" aria-pressed="false">Sound is on</button>
+    </div>
+    <p id="state"></p>
+  </aside>
+</main>
+<script src="sea.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

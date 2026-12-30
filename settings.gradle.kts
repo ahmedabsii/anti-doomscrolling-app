@@ -14,5 +14,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "Ebb"
+rootProject.name = "Sip"
 include(":app")

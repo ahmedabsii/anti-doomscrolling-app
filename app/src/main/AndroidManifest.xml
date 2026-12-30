@@ -2,9 +2,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
-    <!-- Both are optional, and asked for from Settings: they keep phones that save battery hard from
-         closing Sip, and let the cover screen open over any app. -->
-    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+    <!-- Asked for in setup: it lets the cover screen open over any app. -->
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
 
     <queries>
@@ -19,17 +17,18 @@
     </queries>
 
     <application
-        android:name=".EbbApp"
+        android:name=".SipApp"
         android:allowBackup="false"
         android:icon="@drawable/ic_launcher"
         android:label="@string/app_name"
         android:supportsRtl="true"
-        android:theme="@style/Theme.Ebb">
+        android:theme="@style/Theme.Sip">
 
         <activity
             android:name=".MainActivity"
             android:exported="true"
-            android:launchMode="singleTask">
+            android:launchMode="singleTask"
+            android:screenOrientation="portrait">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
@@ -42,6 +41,11 @@
             android:exported="false"
             android:launchMode="singleInstance"
             android:taskAffinity="" />
+
+        <!-- Clears a tapped session notification. Not exported, so only Sip's own notifications reach it. -->
+        <receiver
+            android:name=".watcher.NotificationTap"
+            android:exported="false" />
 
         <service
             android:name=".watcher.AppWatcherService"
