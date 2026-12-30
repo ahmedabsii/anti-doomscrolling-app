@@ -6,6 +6,7 @@ import android.database.Cursor
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import androidx.core.content.edit
+import app.sip.sessions.firstrun.Need
 import app.sip.sessions.session.BootAnchor
 import app.sip.sessions.session.GroupRules
 import app.sip.sessions.session.GroupState
@@ -406,10 +407,10 @@ class SipSettings(context: Context) {
         get() = prefs.getBoolean("intro_finished", false)
         set(value) = prefs.edit { putBoolean("intro_finished", value) }
 
-    /** Whether setup's last tip has been passed. Android can't say whether auto launch is on. */
-    var autoLaunchPassed: Boolean
-        get() = prefs.getBoolean("auto_launch_passed", false)
-        set(value) = prefs.edit { putBoolean("auto_launch_passed", value) }
+    /** The permissions someone chose to go on without, so Sip doesn't keep asking for them. */
+    var skippedNeeds: Set<Need>
+        get() = prefs.getStringSet("skipped_needs", null).orEmpty().let { names -> Need.entries.filterTo(mutableSetOf()) { it.name in names } }
+        set(value) = prefs.edit { putStringSet("skipped_needs", value.mapTo(mutableSetOf()) { it.name }) }
 
     /** Whether the whole first run is over. */
     var onboarded: Boolean

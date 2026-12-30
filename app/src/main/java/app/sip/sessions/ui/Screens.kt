@@ -153,7 +153,6 @@ fun SipRoot(celebrate: Boolean, onTurningOn: (Boolean) -> Unit) {
             over = settings.onboarded,
             introFinished = settings.introFinished,
             missing = firstMissing(app) != null,
-            tipPassed = settings.autoLaunchPassed,
         )
         mutableStateOf<Route>(
             when (tour?.step?.inEditor) {
@@ -1045,11 +1044,7 @@ private fun SettingsScreen(
             permissions.forEachIndexed { index, permission ->
                 if (index > 0) Divider()
                 PermissionRow(permission) {
-                    when {
-                        permission.need == null -> openAppInfo(context)
-                        permission.on == true -> permission.need.openSettings(context)
-                        else -> onTurnOn(permission.need)
-                    }
+                    if (permission.on == true) permission.need.openSettings(context) else onTurnOn(permission.need)
                 }
             }
         }
@@ -1076,17 +1071,12 @@ private fun SettingsScreen(
     }
 }
 
-/** One row of the permissions in Settings. Auto launch is no [need], and [on] is null for it since Android can't tell. */
-private data class Permission(val need: Need?, val title: String, val detail: String, val on: Boolean?)
+/** One row of the permissions in Settings. [on] is null when Sip can't tell. */
+private data class Permission(val need: Need, val title: String, val detail: String, val on: Boolean?)
 
 private fun permissionsOf(context: Context): List<Permission> = Need.entries.map { need ->
-    Permission(need, need.asking.name, need.asking.purpose, need.isOn(context))
-} + Permission(
-    need = null,
-    title = "Auto launch",
-    detail = "Some phones, like realme, close apps anyway. In App info \u203a Battery usage, allow background activity and auto launch.",
-    on = null,
-)
+    Permission(need, need.asking.name, need.asking.purpose, need.isOn(context).takeIf { it || need.alwaysTells })
+}
 
 @Composable
 private fun PermissionRow(permission: Permission, onClick: () -> Unit) {

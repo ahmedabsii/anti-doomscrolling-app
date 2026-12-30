@@ -6,29 +6,24 @@ import org.junit.Test
 
 class FirstRunRulesTest {
 
-    private fun step(over: Boolean = false, introFinished: Boolean = true, missing: Boolean = false, tipPassed: Boolean = true) =
-        FirstRunRules.step(over, introFinished, missing, tipPassed)
+    private fun step(over: Boolean = false, introFinished: Boolean = true, missing: Boolean = false) =
+        FirstRunRules.step(over, introFinished, missing)
 
-    private fun missingWith(vararg on: Need) = FirstRunRules.firstMissing { it in on }
+    private fun missingWith(vararg on: Need) = FirstRunRules.firstMissing(emptySet()) { it in on }
 
     @Test
     fun `someone new starts at the intro, whatever is already on`() {
-        assertEquals(FirstRunStep.INTRO, step(introFinished = false, missing = true, tipPassed = false))
+        assertEquals(FirstRunStep.INTRO, step(introFinished = false, missing = true))
         assertEquals(FirstRunStep.INTRO, step(introFinished = false))
     }
 
     @Test
     fun `finishing the intro leads to setup, and the intro isn't shown again`() {
-        assertEquals(FirstRunStep.SETUP, step(missing = true, tipPassed = false))
+        assertEquals(FirstRunStep.SETUP, step(missing = true))
     }
 
     @Test
-    fun `with everything on, setup still ends with its auto launch tip`() {
-        assertEquals(FirstRunStep.SETUP, step(tipPassed = false))
-    }
-
-    @Test
-    fun `passing the tip with everything on leads to the tour`() {
+    fun `with nothing left to ask for, setup leads to the tour`() {
         assertEquals(FirstRunStep.TOUR, step())
     }
 
@@ -40,7 +35,7 @@ class FirstRunRulesTest {
     @Test
     fun `once the first run is over it never comes back`() {
         assertEquals(FirstRunStep.OVER, step(over = true))
-        assertEquals(FirstRunStep.OVER, step(over = true, introFinished = false, tipPassed = false))
+        assertEquals(FirstRunStep.OVER, step(over = true, introFinished = false))
     }
 
     @Test
@@ -64,6 +59,26 @@ class FirstRunRulesTest {
     @Test
     fun `with every permission on, none is named`() {
         assertNull(missingWith(Need.BLOCKING, Need.NOTIFICATIONS, Need.BACKGROUND, Need.OVERLAY))
+    }
+
+    private fun missingAfterSkipping(vararg skipped: Need, on: Set<Need> = emptySet()) =
+        FirstRunRules.firstMissing(skipped.toSet()) { it in on }
+
+    @Test
+    fun `skipping battery or notifications goes on to the next one`() {
+        assertEquals(Need.BACKGROUND, missingAfterSkipping(Need.NOTIFICATIONS, on = setOf(Need.BLOCKING)))
+        assertEquals(Need.OVERLAY, missingAfterSkipping(Need.BACKGROUND, on = setOf(Need.BLOCKING, Need.NOTIFICATIONS)))
+    }
+
+    @Test
+    fun `with only the required ones on and the rest skipped, nothing holds setup up`() {
+        assertNull(missingAfterSkipping(Need.NOTIFICATIONS, Need.BACKGROUND, on = setOf(Need.BLOCKING, Need.OVERLAY)))
+    }
+
+    @Test
+    fun `accessibility and the rest screen can't be skipped`() {
+        assertEquals(Need.BLOCKING, missingAfterSkipping(*Need.entries.toTypedArray()))
+        assertEquals(Need.OVERLAY, missingAfterSkipping(*Need.entries.toTypedArray(), on = setOf(Need.BLOCKING)))
     }
 
     @Test

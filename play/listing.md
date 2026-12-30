@@ -1,8 +1,8 @@
 # Store listing
 
-**App name** (30 max): Sip: Stop Endless Scrolling
+**App name** (30 max): Sip: Scroll Less, Gently
 
-**Short description** (80 max): Feel addicted to social media? Sip helps you use it less and get your time back.
+**Short description** (80 max): If social media is hard to put down, Sip helps you spend less time there.
 
 **Category:** Productivity. **Contains ads:** No. **Price:** Free.
 
@@ -12,9 +12,9 @@
 
 **Full description** (4000 max):
 
-You open Instagram for a minute, and an hour is gone. I was stuck like that too, so I built Sip.
+You open Instagram for a minute, and when you look up, the evening has gone. It happened to me too, so I made Sip.
 
-Pick the apps you get stuck in and choose how long you want to scroll. When that time is up, Sip blocks them behind a calm screen for a while, so you can put the phone down and get on with your day.
+You choose how long to scroll, and how long to rest after. When your time is up, a calm sea covers the apps you chose until the rest is over. The rest of the evening is yours.
 
 HOW IT WORKS
 • Group apps under one shared session timer
@@ -35,7 +35,7 @@ SEE THE DIFFERENCE
 
 EASY TO START
 • Four short pages show you how Sip works
-• Sip needs four permissions, and shows you what to press for each
+• Sip asks for four permissions, and shows you what to press for each
 • A quick guide helps you make your first group
 
 PRIVATE

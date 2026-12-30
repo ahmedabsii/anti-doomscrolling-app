@@ -45,8 +45,8 @@ def feature():
 {sheet(268, 9, 120, 0.4, "#50899a")}{boat}{sheet(306, 10, 140, 2.1, "#366576")}{sheet(352, 11, 125, 3.9, "#2b5362")}
 {sheet(402, 10, 150, 5.2, "#17333f")}{sheet(450, 9, 130, 1.2, "#0a202a")}
 <rect width="1024" height="500" filter="url(#paper)" opacity=".16"/>
-<g fill="#f2f3ee" font-family="Carlito, Calibri, sans-serif"><text x="80" y="156" font-size="112" font-weight="700" letter-spacing="-2">sip</text>
-<text x="84" y="212" font-size="40" fill-opacity=".95">Break your social media habit</text></g>
+<g fill="#f2f3ee" font-family="Carlito, Calibri, sans-serif"><text x="80" y="126" font-size="100" font-weight="700" letter-spacing="-2">sip</text>
+<text x="84" y="184" font-size="38" fill-opacity=".92">Less social media,</text><text x="84" y="228" font-size="38" fill-opacity=".92">a little at a time</text></g>
 </svg>"""
 
 

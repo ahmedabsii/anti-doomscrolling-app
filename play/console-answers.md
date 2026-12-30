@@ -25,8 +25,8 @@ Upload it as an unlisted YouTube video.
 4. Tap "Turn it on". The explanation comes back, and no settings have opened.
 5. **Agree:** tap "I agree, show me how", and show the steps.
 6. Tap "Open Accessibility settings". Find Sip, turn on its switch, and tap "Allow". Go back to Sip. It says "Sip is on" and moves on by itself.
-7. Follow the steps on each page for Notifications, Run in the background and Show over other apps. Sip moves on by itself after each one.
-8. On the "Auto launch" page, tap "Continue".
+7. Follow the steps on each page for Notifications, Run in the background and Show over other apps. Sip moves on by itself after each one, but some phones don't tell it about the battery setting.
+8. If Sip asks "All done?" after the battery setting, tap "Continue".
 9. Tap the lit +. Slide Session down to 1 min, and tap "Continue".
 10. Pick the app, and tap "Continue". Tap the lit tick to save.
 11. On "Your session time shows here", tap anywhere. On "You're ready.", tap "Let's go".
@@ -37,15 +37,15 @@ Upload it as an unlisted YouTube video.
 **To show Instagram too,** use a test account with made-up chats, and pick Instagram as well in step 10. After step 14, open Instagram: Sip goes straight to the chats. Go to the feed, show the rest screen, and tap "Back to chats".
 
 ## If Google objects to a necessary permission
-Setup asks for four permissions and can't finish without them. "Not now" on any of them leads to a kind page with one button back. If Google says one shouldn't be necessary, make Notifications optional first: sessions, blocking and rest screens all work without it. That means changing setup in the app, then the privacy policy, store page and these answers.
+Setup asks for four permissions. Only Accessibility and Show over other apps are necessary: "Not now" on either leads to a kind page with one button back. "Not now" on Notifications or Run in the background skips it. If Google says Show over other apps shouldn't be necessary either, letting people go on without it means changing setup in the app, then the privacy policy, store page and these answers.
 
 ## Data safety
 - Collects or shares any required user data types? **No.**
 - Privacy policy: link to the published `privacy-policy.html`.
 
 ## Other forms
-- **App access:** everything works without a login. Setup needs four permissions turned on, and shows the steps for each.
+- **App access:** everything works without a login. Setup asks for four permissions, and shows the steps for each. It can't finish without Accessibility and Show over other apps. Sip works best with Notifications and Run in the background too, but "Not now" goes on without them.
 - **Ads:** none.
 - **Target age:** 13 and over. Not designed for children.
-- **Content rating:** utility app; no violence, sexual content, gambling or user-made content. Some quotes mention death and lost time.
+- **Content rating:** utility app; no violence, sexual content, gambling or user-made content.
 - **News, health, finance, government:** none. Make no medical or addiction-treatment claims in the listing.

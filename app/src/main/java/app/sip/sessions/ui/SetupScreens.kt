@@ -94,21 +94,26 @@ internal fun Need.isOn(context: Context): Boolean = when (this) {
     Need.OVERLAY -> Settings.canDrawOverlays(context)
 }
 
-internal fun firstMissing(context: Context): Need? = FirstRunRules.firstMissing { it.isOn(context) }
+/** False if it may be on without Sip knowing. Phones like realme have battery switches of their own that Android doesn't report. */
+internal val Need.alwaysTells: Boolean get() = this != Need.BACKGROUND
+
+internal fun firstMissing(context: Context): Need? =
+    FirstRunRules.firstMissing(context.sip.settings.skippedNeeds) { it.isOn(context) }
 
 /** Opens the Android page where this is turned on. */
 internal fun Need.openSettings(context: Context) {
     val intent = when (this) {
         Need.BLOCKING -> Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
         Need.NOTIFICATIONS -> Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
-        Need.BACKGROUND -> Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
+        // Android's list of battery settings doesn't have what phones like realme add. App info has both.
+        Need.BACKGROUND -> return openAppInfo(context)
         Need.OVERLAY -> Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, "package:${context.packageName}".toUri())
     }
     // A phone without that page still has App info.
     runCatching { context.startActivity(intent) }.onFailure { openAppInfo(context) }
 }
 
-internal fun openAppInfo(context: Context) =
+private fun openAppInfo(context: Context) =
     context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, "package:${context.packageName}".toUri()))
 
 /** One thing to press. The words between stars are the ones to look for on the phone. */
@@ -125,8 +130,8 @@ internal class Asking(
     val lost: String,
     /** What was just turned on. */
     val nowOn: String,
-    /** Finishes the sentence that starts "Sip needs" and its name, for someone who said "Not now". */
-    val reason: String,
+    /** Finishes the sentence that starts "Sip needs" and its name, for someone who said "Not now" to one that's required. */
+    val reason: String = "",
     /** What it does, under its name in Settings. */
     val purpose: String,
     /** Home's card when it's off, and what goes wrong until it's on. */
@@ -171,7 +176,6 @@ internal val Need.asking: Asking
                 "The switch may be called “Allow notifications” or “Show notifications”."
             },
             nowOn = "Notifications are on",
-            reason = "to tell you when your rest is over, and to warn you before longer sessions end.",
             purpose = "For “2 minutes left”, and when a cooldown is over.",
             nowOff = "Notifications are off",
             without = "Your session ends with no warning, and you won’t know when your rest is over.",
@@ -180,21 +184,19 @@ internal val Need.asking: Asking
             name = "Run in the background",
             title = "Keep Sip awake",
             why = "Phones close apps to save battery. Without this, Sip can fall asleep in the middle of your session.",
-            button = "Open battery settings",
+            button = "Open App info",
             presses = listOf(
-                Press("Tap *Open battery settings* below."),
-                Press("Scroll to *Sip* and tap it.", "Not in the list? Tap *Not optimized* at the top, then *All apps*."),
+                Press("Tap *Open App info* below."),
+                Press("Tap *Battery usage*.", "It may be called “App battery usage” or “Battery”."),
+                Press("If you see *Allow background activity* and *Allow auto launch*, turn both on."),
                 Press(
-                    "If you find *Allow background usage*, tap those words, then *Unrestricted*.",
+                    "If you see *Allow background usage* instead, tap those words, then *Unrestricted*.",
                     "On some phones, *Unrestricted* is there straight away.",
                 ),
-                Press("If you’re given a choice instead, tap *Don’t optimize*, then *Done*."),
                 Press("Go back to Sip."),
             ),
-            lost = "Long list? It’s in alphabetical order, so look under S. If the words are different, pick the choice " +
-                "that doesn’t limit Sip’s battery use.",
+            lost = "If the words are different, pick the choice that doesn’t limit Sip’s battery use.",
             nowOn = "Sip can run in the background",
-            reason = "so your phone doesn’t close it in the middle of a session.",
             purpose = "Stops your phone closing Sip to save battery.",
             nowOff = "Run in the background is off",
             without = "Sip can fall asleep in the middle of your session.",
@@ -220,20 +222,12 @@ internal val Need.asking: Asking
         )
     }
 
-private val AUTO_LAUNCH = listOf(
-    Press("Tap *Open App info* below."),
-    Press("Tap *Battery usage*."),
-    Press("Turn on *Allow background activity* and *Allow auto launch*."),
-    Press("Go back to Sip."),
-)
-
 private sealed interface SetupPage {
     /** What Sip does with Accessibility, and the choice to agree. */
     data object Agree : SetupPage
     data class Ask(val need: Need) : SetupPage
     data class NowOn(val need: Need) : SetupPage
     data class Sorry(val need: Need) : SetupPage
-    data object AutoLaunch : SetupPage
 }
 
 /** The permission a page waits for, or null if it waits for none. */
@@ -242,12 +236,12 @@ private val SetupPage.waitsFor: Need?
         SetupPage.Agree -> Need.BLOCKING
         is SetupPage.Ask -> need
         is SetupPage.Sorry -> need
-        is SetupPage.NowOn, SetupPage.AutoLaunch -> null
+        is SetupPage.NowOn -> null
     }
 
 /**
- * Asks for what Sip needs, one page at a time, and moves on by itself as each is turned on. "Not now" leads to a page
- * that says kindly why Sip can't go on.
+ * Asks for what Sip needs, one page at a time, and moves on by itself as each is turned on. "Not now" skips the ones Sip
+ * can work without. For the others it leads to a page that says kindly why Sip can't go on.
  *
  * With [only], it asks for just that one. Someone who already uses Sip is never held up, so "Not now" and Back then
  * leave through [onDone] too.
@@ -268,15 +262,20 @@ internal fun SetupScreen(only: Need? = null, onDone: () -> Unit) {
     fun pageFor(need: Need) = if (need == Need.BLOCKING && !agreed) SetupPage.Agree else SetupPage.Ask(need)
     fun next(): SetupPage? = when {
         only != null -> if (only.isOn(context)) null else pageFor(only)
-        else -> firstMissing(context)?.let(::pageFor) ?: SetupPage.AutoLaunch.takeUnless { settings.autoLaunchPassed }
+        else -> firstMissing(context)?.let(::pageFor)
     }
-    var page by remember { mutableStateOf(next() ?: only?.let(SetupPage::NowOn) ?: SetupPage.AutoLaunch) }
+    var page by remember { mutableStateOf(next() ?: SetupPage.NowOn(only ?: Need.entries.last())) }
     fun moveOn() {
         missed = null
         next()?.let { page = it } ?: onDone()
     }
     fun refuse(need: Need) {
-        if (only != null) onDone() else page = SetupPage.Sorry(need)
+        if (!need.required) settings.skippedNeeds += need
+        when {
+            only != null -> onDone()
+            need.required -> page = SetupPage.Sorry(need)
+            else -> moveOn()
+        }
     }
 
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -285,6 +284,8 @@ internal fun SetupScreen(only: Need? = null, onDone: () -> Unit) {
             val need = page.waitsFor ?: return
             if (!need.isOn(context)) return
             haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+            // If it's ever turned off again, that's news.
+            settings.skippedNeeds -= need
             page = SetupPage.NowOn(need)
         }
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
@@ -366,14 +367,6 @@ internal fun SetupScreen(only: Need? = null, onDone: () -> Unit) {
             )
             is SetupPage.NowOn -> NowOnPage(shown.need, ::moveOn)
             is SetupPage.Sorry -> SorryPage(shown.need) { page = pageFor(shown.need) }
-            SetupPage.AutoLaunch -> AutoLaunchPage(
-                onOpen = { once { openAppInfo(context) } },
-                onContinue = {
-                    settings.autoLaunchPassed = true
-                    // Something may have been turned off again while this page was open.
-                    moveOn()
-                },
-            )
         }
     }
 }
@@ -467,32 +460,23 @@ private fun AgreePage(counted: Boolean, onAgree: () -> Unit, onNotNow: () -> Uni
 @Composable
 private fun AskPage(need: Need, counted: Boolean, missed: Boolean, onOpen: () -> Unit, onNotNow: () -> Unit) {
     val asking = need.asking
+    // Back from settings, and it may well be done. Only they know, so going on is the main button.
+    val unsure = missed && !need.alwaysTells
     SetupPageLayout(
         over = if (counted) countOf(need) else null,
         title = asking.title,
-        say = if (missed) "It isn’t on yet. Here are the steps again." else asking.why,
-        button = asking.button,
-        onButton = onOpen,
-        other = "Not now",
-        onOther = onNotNow,
+        say = when {
+            unsure -> "All done? Your phone may not tell Sip, so just continue. Here are the steps if you need them again."
+            missed -> "It isn’t on yet. Here are the steps again."
+            else -> asking.why
+        },
+        button = if (unsure) "Continue" else asking.button,
+        onButton = if (unsure) onNotNow else onOpen,
+        other = if (unsure) asking.button else "Not now",
+        onOther = if (unsure) onOpen else onNotNow,
         missed = missed,
     ) {
         Presses(asking.presses, asking.lost)
-    }
-}
-
-@Composable
-private fun AutoLaunchPage(onOpen: () -> Unit, onContinue: () -> Unit) {
-    SetupPageLayout(
-        over = "One more thing for some phones",
-        title = "Does your phone have “Auto launch”?",
-        say = "Some phones, like realme, close apps anyway. If yours has these switches, turn both on for Sip.",
-        button = "Continue",
-        onButton = onContinue,
-        other = "Open App info",
-        onOther = onOpen,
-    ) {
-        Presses(AUTO_LAUNCH, "Can’t find these? Your phone may not have them. Just continue.")
     }
 }
 
